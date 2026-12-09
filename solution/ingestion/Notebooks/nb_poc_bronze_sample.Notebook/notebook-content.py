@@ -33,11 +33,20 @@ BRONZE_SCHEMA = "bronze"
 BRONZE_TABLE = "sample_orders"
 PIPELINE_NAME = "nb_poc_bronze_sample"
 SOURCE_SYSTEM = "sample"
+# DEMO-1 feature-branch check. Sample rows and the bronze overwrite are unchanged.
+print(f"Starting {PIPELINE_NAME} ({SOURCE_SYSTEM})")
 
 spark.conf.set("spark.databricks.delta.optimizeWrite.enabled", "true")
 spark.conf.set("spark.databricks.delta.autoCompact.enabled", "true")
 
 BRONZE_FQN = f"`{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`.`{BRONZE_TABLE}`"
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
 
 # CELL ********************
 
@@ -70,6 +79,13 @@ df = (
     .withColumn("_ingestion_time", F.current_timestamp())
 )
 
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
 # CELL ********************
 
 # Cell 3 — Write bronze (overwrite for sample; use MERGE/append for production sources)
@@ -83,3 +99,10 @@ spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`"
 )
 
 print(f"Wrote {df.count()} rows to {BRONZE_FQN}")
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }

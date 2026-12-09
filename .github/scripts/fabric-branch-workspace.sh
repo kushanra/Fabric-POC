@@ -232,5 +232,13 @@ if [ -z "$workspace_head" ]; then
 fi
 
 fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/updateFromGit" \
-  "$(jq -nc --arg head "$workspace_head" --arg remote "$GIT_SHA" '{workspaceHead:$head, remoteCommitHash:$remote}')"
+  "$(jq -nc --arg head "$workspace_head" --arg remote "$GIT_SHA" '{
+    workspaceHead: $head,
+    remoteCommitHash: $remote,
+    conflictResolution: {
+      conflictResolutionType: "Workspace",
+      conflictResolutionPolicy: "PreferRemote"
+    },
+    options: { allowOverrideItems: true }
+  }')"
 echo "Updated ${DISPLAY_NAME} from ${GIT_SHA}."
