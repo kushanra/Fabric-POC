@@ -15,7 +15,7 @@
         "typeProperties": {
           "waitOnCompletion": true,
           "operationType": "InvokeFabricPipeline",
-          "pipelineId": "f28e21a0-ca66-4e79-aade-9523ff379d0e",
+          "pipelineId": "a6b94e6c-5697-4dee-8d7c-673ac420f8c6",
           "workspaceId": "2e5af600-6850-40e6-98dc-82d4714aab1d"
         }
       },
@@ -38,7 +38,7 @@
         "typeProperties": {
           "waitOnCompletion": true,
           "operationType": "InvokeFabricPipeline",
-          "pipelineId": "7584b43d-8751-4382-8e93-ea6a1ecbe239",
+          "pipelineId": "c15eea38-2782-4e83-aa5a-cd1538fe6800",
           "workspaceId": "2e5af600-6850-40e6-98dc-82d4714aab1d"
         }
       },
@@ -61,7 +61,7 @@
         "typeProperties": {
           "waitOnCompletion": true,
           "operationType": "InvokeFabricPipeline",
-          "pipelineId": "5f93bcc5-b37d-4bff-bf6e-4035c1a9333f",
+          "pipelineId": "4e183863-4564-436c-a2a1-33e69d2284a0",
           "workspaceId": "2e5af600-6850-40e6-98dc-82d4714aab1d"
         }
       }
