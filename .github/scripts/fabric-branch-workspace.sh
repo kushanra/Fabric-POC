@@ -162,6 +162,21 @@ else
   echo "Reusing ${DISPLAY_NAME} (${WORKSPACE_ID})."
 fi
 
+ADMIN_ID="$(jq -r '.generic.permissions.Admin[0].id // empty' automation/resources/environments/feature.json)"
+ADMIN_TYPE="$(jq -r '.generic.permissions.Admin[0].type // "User"' automation/resources/environments/feature.json)"
+if [ -n "$ADMIN_ID" ]; then
+  role_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
+    -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/roleAssignments" \
+    -H "${auth_header[0]}" \
+    -H "Content-Type: application/json" \
+    -d "$(jq -nc --arg id "$ADMIN_ID" --arg type "$ADMIN_TYPE" '{principal:{id:$id,type:$type},role:"Admin"}')")"
+  if [ "$role_code" -ge 300 ] && [ "$role_code" != "409" ]; then
+    echo "Admin role assignment returned HTTP ${role_code}." >&2
+    cat /tmp/fabric-body.json >&2
+    exit 1
+  fi
+fi
+
 assign_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
   -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/assignToCapacity" \
   -H "${auth_header[0]}" \
