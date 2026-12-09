@@ -9,12 +9,18 @@ GIT_SHA="${GIT_SHA:-}"
 GIT_OWNER="${GIT_OWNER:-}"
 GIT_REPO="${GIT_REPO:-}"
 
-for required in FABRIC_TENANT_ID FABRIC_CLIENT_ID FABRIC_CLIENT_SECRET FABRIC_CAPACITY_ID FABRIC_GIT_CONNECTION_ID; do
+for required in FABRIC_TENANT_ID FABRIC_CLIENT_ID FABRIC_CLIENT_SECRET FABRIC_GIT_CONNECTION_ID; do
   if [ -z "${!required:-}" ]; then
     echo "Missing GitHub secret: ${required}" >&2
     exit 1
   fi
 done
+
+CAPACITY_ID="$(jq -r '.capacity_id // empty' automation/resources/environments/feature.json)"
+if [[ ! "$CAPACITY_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+  echo "automation/resources/environments/feature.json capacity_id must be the capacity GUID." >&2
+  exit 1
+fi
 
 if [ -z "$BRANCH_NAME" ]; then
   echo "BRANCH_NAME is empty." >&2
@@ -181,7 +187,7 @@ assign_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
   -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/assignToCapacity" \
   -H "${auth_header[0]}" \
   -H "Content-Type: application/json" \
-  -d "$(jq -nc --arg id "$FABRIC_CAPACITY_ID" '{capacityId:$id}')")"
+  -d "$(jq -nc --arg id "$CAPACITY_ID" '{capacityId:$id}')")"
 if [ "$assign_code" -ge 300 ] && [ "$assign_code" != "409" ]; then
   echo "Capacity assignment returned HTTP ${assign_code}. Continuing if the workspace already has a capacity." >&2
   cat /tmp/fabric-body.json >&2

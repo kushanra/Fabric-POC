@@ -27,7 +27,6 @@ jobs:
           FABRIC_TENANT_ID: ${{ secrets.FABRIC_TENANT_ID }}
           FABRIC_CLIENT_ID: ${{ secrets.FABRIC_CLIENT_ID }}
           FABRIC_CLIENT_SECRET: ${{ secrets.FABRIC_CLIENT_SECRET }}
-          FABRIC_CAPACITY_ID: ${{ secrets.FABRIC_CAPACITY_ID }}
           FABRIC_GIT_CONNECTION_ID: ${{ secrets.FABRIC_GIT_CONNECTION_ID }}
           BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
           GIT_OWNER: ${{ github.repository_owner }}

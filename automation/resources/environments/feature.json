@@ -1,6 +1,7 @@
 {
     "feature_name": "branch-{layer_name}-{feature_name}",
     "capacity_name": "Trial-20261002T072206Z-1cVA6JLx-02plSPODGsQng",
+    "capacity_id": "fb2778a6-26ff-4992-95b6-fb64bfa791e4",
     "generic": {
         "merge_type": 2,
         "environment_name": "feature",
