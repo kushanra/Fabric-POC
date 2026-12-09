@@ -17,7 +17,7 @@
             },
             "myGitCredentials": {
                 "source": "ConfiguredConnection",
-                "connection_name": "FabricGitConnection-Actions"
+                "connection_name": "FabricGitConnection-kushanra-Fabric-POC"
             }
         }
     },
