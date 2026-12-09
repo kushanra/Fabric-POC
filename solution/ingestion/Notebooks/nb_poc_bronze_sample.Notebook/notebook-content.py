@@ -41,6 +41,13 @@ spark.conf.set("spark.databricks.delta.autoCompact.enabled", "true")
 
 BRONZE_FQN = f"`{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`.`{BRONZE_TABLE}`"
 
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
 # CELL ********************
 
 # Cell 2 — Create sample source rows (replace with real ingest: SFTP, ODBC, API, etc.)
@@ -72,6 +79,13 @@ df = (
     .withColumn("_ingestion_time", F.current_timestamp())
 )
 
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
 # CELL ********************
 
 # Cell 3 — Write bronze (overwrite for sample; use MERGE/append for production sources)
@@ -85,3 +99,10 @@ spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`"
 )
 
 print(f"Wrote {df.count()} rows to {BRONZE_FQN}")
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
