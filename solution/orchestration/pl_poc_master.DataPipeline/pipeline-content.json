@@ -2,68 +2,72 @@
   "properties": {
     "activities": [
       {
-        "name": "Invoke_pl_poc_bronze",
         "type": "InvokePipeline",
-        "dependsOn": [],
+        "typeProperties": {
+          "waitOnCompletion": true,
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "pipelineId": "f28e21a0-ca66-4e79-aade-9523ff379d0e",
+          "operationType": "InvokeFabricPipeline"
+        },
         "policy": {
           "timeout": "0.04:00:00",
           "retry": 0,
           "retryIntervalInSeconds": 30,
-          "secureOutput": false,
-          "secureInput": false
+          "secureInput": false,
+          "secureOutput": false
         },
-        "typeProperties": {
-          "waitOnCompletion": true,
-          "operationType": "InvokeFabricPipeline",
-          "pipelineId": "a6b94e6c-5697-4dee-8d7c-673ac420f8c6",
-          "workspaceId": "2e5af600-6850-40e6-98dc-82d4714aab1d"
-        }
+        "name": "Invoke_pl_poc_bronze",
+        "dependsOn": []
       },
       {
-        "name": "Invoke_pl_poc_silver",
         "type": "InvokePipeline",
+        "typeProperties": {
+          "waitOnCompletion": true,
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "pipelineId": "7584b43d-8751-4382-8e93-ea6a1ecbe239",
+          "operationType": "InvokeFabricPipeline"
+        },
+        "policy": {
+          "timeout": "0.04:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Invoke_pl_poc_silver",
         "dependsOn": [
           {
             "activity": "Invoke_pl_poc_bronze",
-            "dependencyConditions": ["Succeeded"]
+            "dependencyConditions": [
+              "Succeeded"
+            ]
           }
-        ],
+        ]
+      },
+      {
+        "type": "InvokePipeline",
+        "typeProperties": {
+          "waitOnCompletion": true,
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "pipelineId": "5f93bcc5-b37d-4bff-bf6e-4035c1a9333f",
+          "operationType": "InvokeFabricPipeline"
+        },
         "policy": {
           "timeout": "0.04:00:00",
           "retry": 0,
           "retryIntervalInSeconds": 30,
-          "secureOutput": false,
-          "secureInput": false
+          "secureInput": false,
+          "secureOutput": false
         },
-        "typeProperties": {
-          "waitOnCompletion": true,
-          "operationType": "InvokeFabricPipeline",
-          "pipelineId": "c15eea38-2782-4e83-aa5a-cd1538fe6800",
-          "workspaceId": "2e5af600-6850-40e6-98dc-82d4714aab1d"
-        }
-      },
-      {
         "name": "Invoke_pl_poc_gold",
-        "type": "InvokePipeline",
         "dependsOn": [
           {
             "activity": "Invoke_pl_poc_silver",
-            "dependencyConditions": ["Succeeded"]
+            "dependencyConditions": [
+              "Succeeded"
+            ]
           }
-        ],
-        "policy": {
-          "timeout": "0.04:00:00",
-          "retry": 0,
-          "retryIntervalInSeconds": 30,
-          "secureOutput": false,
-          "secureInput": false
-        },
-        "typeProperties": {
-          "waitOnCompletion": true,
-          "operationType": "InvokeFabricPipeline",
-          "pipelineId": "4e183863-4564-436c-a2a1-33e69d2284a0",
-          "workspaceId": "2e5af600-6850-40e6-98dc-82d4714aab1d"
-        }
+        ]
       }
     ]
   }
