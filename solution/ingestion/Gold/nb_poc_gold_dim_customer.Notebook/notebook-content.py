@@ -9,6 +9,7 @@
 # META   "dependencies": {
 # META     "lakehouse": {
 # META       "default_lakehouse_name": "Curated",
+# META       "default_lakehouse_workspace_id": "",
 # META       "known_lakehouses": []
 # META     }
 # META   }
