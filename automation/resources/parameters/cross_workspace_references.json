@@ -2,16 +2,16 @@
   "_comment": "Maps cross-workspace item references used when building per-layer parameter.yml files. Populate after fabric_setup creates workspaces and items.",
   "workspaces": {
     "data-stores": {
-      "dev": "00000000-0000-0000-0000-000000000002"
+      "dev": "831fee68-6dfb-4d68-8f17-b192bde14000"
     },
     "ingestion": {
-      "dev": "00000000-0000-0000-0000-000000000003"
+      "dev": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
     },
     "orchestration": {
-      "dev": "00000000-0000-0000-0000-000000000005"
+      "dev": "2e5af600-6850-40e6-98dc-82d4714aab1d"
     },
     "reporting": {
-      "dev": "00000000-0000-0000-0000-000000000006"
+      "dev": "70b8005e-a006-4f38-9654-1fa11f38f55b"
     }
   },
   "lakehouses": {

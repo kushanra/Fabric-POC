@@ -14,7 +14,7 @@
         },
         "typeProperties": {
           "notebookId": "c1d65787-334b-47b6-9ff4-84311241f2b4",
-          "workspaceId": "00000000-0000-0000-0000-000000000004"
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       },
       {
@@ -30,7 +30,7 @@
         },
         "typeProperties": {
           "notebookId": "b41248c6-ef73-4966-bafe-c6bde07c695c",
-          "workspaceId": "00000000-0000-0000-0000-000000000004"
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       },
       {
@@ -51,7 +51,7 @@
         },
         "typeProperties": {
           "notebookId": "931496a0-c9d0-403f-b669-f28450a8a480",
-          "workspaceId": "00000000-0000-0000-0000-000000000004"
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       }
     ]
