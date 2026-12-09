@@ -4,7 +4,7 @@
         "capacity_name": "Trial-20261002T072206Z-1cVA6JLx-02plSPODGsQng",
         "permissions": {
             "Admin": [
-                {"type": "Group", "id": "00000000-0000-0000-0000-000000000000"}
+                {"type": "Group", "id": "e6d58217-0f70-454d-a688-b83072e7db14"}
             ]
         },
         "fabric_connections": [

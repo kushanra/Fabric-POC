@@ -5,13 +5,13 @@
         "environment_name": "dev",
         "permissions": {
             "Admin": [
-                {"type": "Group", "id": "00000000-0000-0000-0000-000000000000"}
+                {"type": "Group", "id": "e6d58217-0f70-454d-a688-b83072e7db14"}
             ]
         },
         "git_settings": {
             "gitProviderDetails": {
                 "gitProviderType": "GitHub",
-                "ownerName": "99x",
+                "ownerName": "kushanra",
                 "repositoryName": "Fabric-POC",
                 "branchName": "main"
             },
