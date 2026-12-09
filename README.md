@@ -73,7 +73,7 @@ Test is the `tst` environment (`tst-ingestion`, `tst-data-stores`, `tst-orchestr
 
 ## GitHub Actions
 
-Setup, cleanup, and release use `FABRIC_TENANT_ID`, `FABRIC_CLIENT_ID`, and `FABRIC_CLIENT_SECRET`. Setup also uses `GITHUB_PAT` when it creates the GitHub connection. The feature workflows also use `FABRIC_CAPACITY_ID` and `FABRIC_GIT_CONNECTION_ID`.
+Setup, cleanup, and release use `FABRIC_TENANT_ID`, `FABRIC_CLIENT_ID`, and `FABRIC_CLIENT_SECRET`. Setup also uses the secret `GIT_PAT` when it creates the GitHub connection. The feature workflows also use `FABRIC_CAPACITY_ID` and `FABRIC_GIT_CONNECTION_ID`.
 
 | Workflow | When it runs |
 |----------|----------------|

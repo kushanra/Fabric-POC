@@ -84,7 +84,7 @@ These stay manual, except the multistage release, which also runs on `releases/r
 | `solution-release-multistage.yml` | Publish to `tst`, then `prd`. Also runs on a push to `releases/release*`. |
 | `solution-release-octopus.yml` | Merge every open `feature/*` pull request into a temporary branch and start the single-stage release. |
 
-Setup, cleanup, and release read `FABRIC_TENANT_ID`, `FABRIC_CLIENT_ID`, and `FABRIC_CLIENT_SECRET`. Setup also reads `GITHUB_PAT`.
+Setup, cleanup, and release read `FABRIC_TENANT_ID`, `FABRIC_CLIENT_ID`, and `FABRIC_CLIENT_SECRET`. Setup also reads the secret `GIT_PAT`.
 
 ## 8. Parameter.yml / fabric-cicd
 
