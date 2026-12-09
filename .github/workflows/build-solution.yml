@@ -1,0 +1,50 @@
+name: Build solution
+
+on:
+  workflow_call:
+    inputs:
+      environments:
+        description: Comma-separated environments included in the parameter file
+        required: false
+        type: string
+        default: dev,tst,prd
+      ref:
+        description: Git ref to build. Defaults to the calling workflow's SHA.
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: "1"
+      FAB_TENANT_ID: ${{ secrets.FABRIC_TENANT_ID }}
+      FAB_SPN_CLIENT_ID: ${{ secrets.FABRIC_CLIENT_ID }}
+      FAB_SPN_CLIENT_SECRET: ${{ secrets.FABRIC_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref != '' && inputs.ref || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r automation/resources/requirements.txt
+      - name: Build parameter files
+        run: python -u automation/scripts/utils_build_parameter_file.py --environments "$ENVIRONMENTS"
+        env:
+          ENVIRONMENTS: ${{ inputs.environments }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solution
+          path: solution
+          include-hidden-files: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: automation
+          path: automation
+          include-hidden-files: true

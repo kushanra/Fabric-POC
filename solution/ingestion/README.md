@@ -1,0 +1,1 @@
+Notebooks, Copy Jobs, dataflows, and Spark environments, including bronze, silver, and gold transforms. A new source is a new notebook here. Shared workspaces are `dev-ingestion`, `tst-ingestion`, and `prd-ingestion`. A feature branch `feature/ingestion/<initials>-<issueKey>-<slug>` gets `branch-ingestion-<issueKey>`, which GitHub Actions deletes after the pull request merges.

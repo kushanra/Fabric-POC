@@ -1,0 +1,35 @@
+name: Fabric feature cleanup
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  delete-branch-workspace:
+    if: >
+      github.event.pull_request.merged == true &&
+      (
+        startsWith(github.event.pull_request.head.ref, 'feature/ingestion/') ||
+        startsWith(github.event.pull_request.head.ref, 'feature/data-stores/') ||
+        startsWith(github.event.pull_request.head.ref, 'feature/orchestration/') ||
+        startsWith(github.event.pull_request.head.ref, 'feature/reporting/')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete the branch workspace
+        env:
+          FABRIC_TENANT_ID: ${{ secrets.FABRIC_TENANT_ID }}
+          FABRIC_CLIENT_ID: ${{ secrets.FABRIC_CLIENT_ID }}
+          FABRIC_CLIENT_SECRET: ${{ secrets.FABRIC_CLIENT_SECRET }}
+          FABRIC_CAPACITY_ID: ${{ secrets.FABRIC_CAPACITY_ID }}
+          FABRIC_GIT_CONNECTION_ID: ${{ secrets.FABRIC_GIT_CONNECTION_ID }}
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+          GIT_OWNER: ${{ github.repository_owner }}
+          GIT_REPO: ${{ github.event.repository.name }}
+        run: bash .github/scripts/fabric-branch-workspace.sh delete

@@ -1,0 +1,22 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "name": "nb_poc_silver_sample",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.01:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebookId": "63276fe7-7416-4337-ae94-e99e9832fefe",
+          "workspaceId": "00000000-0000-0000-0000-000000000004"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+{
+    "generic": {
+        "merge_type": 2,
+        "is_primary": true,
+        "environment_name": "dev",
+        "permissions": {
+            "Admin": [
+                {"type": "Group", "id": "00000000-0000-0000-0000-000000000000"}
+            ]
+        },
+        "git_settings": {
+            "gitProviderDetails": {
+                "gitProviderType": "GitHub",
+                "ownerName": "99x",
+                "repositoryName": "Fabric-POC",
+                "branchName": "main"
+            },
+            "myGitCredentials": {
+                "source": "ConfiguredConnection",
+                "connection_name": "FabricGitConnection-Actions"
+            }
+        }
+    },
+    "layers": {
+        "merge_type": 2,
+        "data-stores": {
+            "git_directoryName": "solution/data-stores"
+        },
+        "ingestion": {
+            "git_directoryName": "solution/ingestion"
+        },
+        "orchestration": {
+            "git_directoryName": "solution/orchestration"
+        },
+        "reporting": {
+            "merge_type": 1,
+            "git_directoryName": "solution/reporting",
+            "directlake_bindings": [
+                {
+                    "semantic_model_name": "sm-poc-sample",
+                    "connection_name": "sm-dev-sql-fixed",
+                    "connection_id": "00000000-0000-0000-0000-000000000000"
+                }
+            ]
+        }
+    }
+}

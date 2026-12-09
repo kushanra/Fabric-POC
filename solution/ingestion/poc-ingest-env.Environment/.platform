@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Environment",
+    "displayName": "poc-ingest-env",
+    "description": "Spark environment for bronze ingest notebooks"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "5f06bc9c-b166-4492-92be-8e92063e002b"
+  }
+}

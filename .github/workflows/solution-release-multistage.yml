@@ -1,0 +1,29 @@
+name: Solution release multistage
+
+on:
+  push:
+    branches:
+      - "releases/release*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-solution.yml
+    secrets: inherit
+
+  release-tst:
+    needs: build
+    uses: ./.github/workflows/release-solution.yml
+    with:
+      environment: tst
+    secrets: inherit
+
+  release-prd:
+    needs: release-tst
+    uses: ./.github/workflows/release-solution.yml
+    with:
+      environment: prd
+    secrets: inherit

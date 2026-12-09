@@ -1,0 +1,36 @@
+# Release bundles: named groups of Fabric items released together.
+# Used by fabric_release.py --bundles and selective release pipelines.
+#
+# Selector formats:
+#   "<displayName>.<ItemType>"              exact item
+#   "nb_poc_gold_*.Notebook"                wildcards
+#   "orchestration/*.DataPipeline"     optional layer/ prefix
+
+bundles:
+
+  sample:
+    description: End-to-end sample medallion path (bronze → silver → gold)
+    items:
+      - "nb_poc_bronze_sample.Notebook"
+      - "nb_poc_silver_sample.Notebook"
+      - "nb_poc_gold_dim_date.Notebook"
+      - "nb_poc_gold_dim_customer.Notebook"
+      - "nb_poc_gold_fact_orders.Notebook"
+
+  ingestion:
+    description: Bronze, silver, and gold notebooks
+    items:
+      - "ingestion/*.Notebook"
+
+  orchestration:
+    description: Master and layer pipelines plus orchestrator notebooks
+    items:
+      - "orchestration/*.DataPipeline"
+      - "nb_poc_bronze_orchestrator.Notebook"
+      - "nb_poc_silver_orchestrator.Notebook"
+      - "nb_poc_gold_orchestrator.Notebook"
+
+  environments:
+    description: Spark environments for ingestion notebooks
+    items:
+      - "*.Environment"

@@ -1,0 +1,67 @@
+name: Solution release octopus
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_branch:
+        description: Base branch to merge into
+        required: false
+        default: main
+        type: string
+      environment:
+        description: Deployment environment
+        required: false
+        default: tst
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: read
+  actions: write
+
+jobs:
+  octopus-merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.base_branch }}
+      - name: Merge open feature pull requests and start the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          OCTO_BRANCH="octopus-merge-$(date +%Y%m%d-%H%M%S)"
+          git checkout "$BASE_BRANCH"
+          git pull origin "$BASE_BRANCH"
+          git checkout -b "$OCTO_BRANCH"
+
+          echo "Fetching open pull requests into $BASE_BRANCH from feature/*..."
+          mapfile -t PRS < <(gh pr list --base "$BASE_BRANCH" --state open --json headRefName --jq '.[] | select(.headRefName | startswith("feature/")) | .headRefName')
+
+          if [ "${#PRS[@]}" -eq 0 ]; then
+            echo "No open feature/* pull requests found into $BASE_BRANCH. Exiting."
+            exit 0
+          fi
+
+          echo "Found the following pull request branches:"
+          printf '  %s\n' "${PRS[@]}"
+
+          MERGE_ARGS=()
+          for BRANCH in "${PRS[@]}"; do
+            git fetch origin "$BRANCH"
+            MERGE_ARGS+=("origin/$BRANCH")
+          done
+
+          echo "Performing octopus merge..."
+          git merge --no-ff -m "Octopus merge of feature branches: ${PRS[*]}" "${MERGE_ARGS[@]}"
+          git push origin "$OCTO_BRANCH"
+
+          echo "Triggering single-stage release for $OCTO_BRANCH ($ENVIRONMENT)"
+          gh workflow run solution-release-single.yml --ref "$OCTO_BRANCH" -f "environment=$ENVIRONMENT"

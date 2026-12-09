@@ -1,0 +1,1 @@
+Pipelines only. Shared workspaces are `dev-orchestration`, `tst-orchestration`, and `prd-orchestration`. A feature branch `feature/orchestration/<initials>-<issueKey>-<slug>` gets `branch-orchestration-<issueKey>`, which GitHub Actions deletes after the pull request merges.

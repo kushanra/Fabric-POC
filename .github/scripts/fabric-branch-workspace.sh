@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Create, update, or delete the isolated Fabric workspace for one feature branch.
+# Shared dev-*, tst-*, and prd-* workspaces are never modified.
+set -euo pipefail
+
+MODE="${1:-}"
+BRANCH_NAME="${BRANCH_NAME:-}"
+GIT_SHA="${GIT_SHA:-}"
+GIT_OWNER="${GIT_OWNER:-}"
+GIT_REPO="${GIT_REPO:-}"
+
+for required in FABRIC_TENANT_ID FABRIC_CLIENT_ID FABRIC_CLIENT_SECRET FABRIC_CAPACITY_ID FABRIC_GIT_CONNECTION_ID; do
+  if [ -z "${!required:-}" ]; then
+    echo "Missing GitHub secret: ${required}" >&2
+    exit 1
+  fi
+done
+
+if [ -z "$BRANCH_NAME" ]; then
+  echo "BRANCH_NAME is empty." >&2
+  exit 1
+fi
+
+if [[ ! "$BRANCH_NAME" =~ ^feature/(ingestion|data-stores|orchestration|reporting)/([A-Za-z0-9]+)-([A-Za-z][A-Za-z0-9]*-[0-9]+)-([A-Za-z0-9_]+)$ ]]; then
+  echo "Branch '${BRANCH_NAME}' does not match feature/<workspace>/<initials>-<issueKey>-<slug>." >&2
+  echo "Workspace must be ingestion, data-stores, orchestration, or reporting." >&2
+  exit 1
+fi
+
+FOLDER="${BASH_REMATCH[1]}"
+ISSUE_KEY="${BASH_REMATCH[3]}"
+DISPLAY_NAME="branch-${FOLDER}-${ISSUE_KEY}"
+DIRECTORY="solution/${FOLDER}"
+
+case "$DISPLAY_NAME" in
+  branch-ingestion-*|branch-data-stores-*|branch-orchestration-*|branch-reporting-*) ;;
+  *)
+    echo "Refusing to touch workspace '${DISPLAY_NAME}'." >&2
+    exit 1
+    ;;
+esac
+
+token_response="$(curl -sS -X POST \
+  "https://login.microsoftonline.com/${FABRIC_TENANT_ID}/oauth2/v2.0/token" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "client_id=${FABRIC_CLIENT_ID}" \
+  --data-urlencode "client_secret=${FABRIC_CLIENT_SECRET}" \
+  --data-urlencode "scope=https://api.fabric.microsoft.com/.default" \
+  --data-urlencode "grant_type=client_credentials")"
+TOKEN="$(echo "$token_response" | jq -r '.access_token // empty')"
+if [ -z "$TOKEN" ]; then
+  echo "Fabric login failed. Check FABRIC_TENANT_ID, FABRIC_CLIENT_ID, and FABRIC_CLIENT_SECRET." >&2
+  echo "$token_response" | jq -r '.error_description // .error // "no error text"' >&2
+  exit 1
+fi
+
+auth_header=("Authorization: Bearer ${TOKEN}")
+
+find_workspace_id() {
+  local url="https://api.fabric.microsoft.com/v1/workspaces"
+  local id=""
+  while [ -n "$url" ]; do
+    local resp
+    resp="$(curl -sS -H "${auth_header[0]}" "$url")"
+    id="$(echo "$resp" | jq -r --arg name "$DISPLAY_NAME" '.value[]? | select(.displayName == $name) | .id' | head -n 1)"
+    if [ -n "$id" ] && [ "$id" != "null" ]; then
+      echo "$id"
+      return 0
+    fi
+    local continuation
+    continuation="$(echo "$resp" | jq -r '.continuationToken // empty')"
+    if [ -z "$continuation" ]; then
+      return 1
+    fi
+    url="https://api.fabric.microsoft.com/v1/workspaces?continuationToken=$(jq -nr --arg c "$continuation" '$c|@uri')"
+  done
+  return 1
+}
+
+wait_for_operation() {
+  local status_url="$1"
+  local attempt
+  for attempt in $(seq 1 30); do
+    local op
+    op="$(curl -sS -D /tmp/fabric-op-headers -H "${auth_header[0]}" "$status_url")"
+    local state
+    state="$(echo "$op" | jq -r '.status // empty')"
+    case "$state" in
+      Succeeded) return 0 ;;
+      Failed)
+        echo "$op" | jq -r '.error // .' >&2
+        return 1
+        ;;
+    esac
+    sleep 5
+  done
+  echo "Fabric operation did not finish: ${status_url}" >&2
+  return 1
+}
+
+fabric_post() {
+  local url="$1"
+  local body="$2"
+  local response_file="/tmp/fabric-body.json"
+  local http_code
+  http_code="$(curl -sS -D /tmp/fabric-headers -o "$response_file" -w "%{http_code}" \
+    -X POST "$url" \
+    -H "${auth_header[0]}" \
+    -H "Content-Type: application/json" \
+    -d "$body")"
+  if [ "$http_code" = "202" ]; then
+    local location
+    location="$(grep -i '^location:' /tmp/fabric-headers | awk '{print $2}' | tr -d '\r')"
+    wait_for_operation "$location"
+    return
+  fi
+  if [ "$http_code" -ge 200 ] && [ "$http_code" -lt 300 ]; then
+    return 0
+  fi
+  echo "POST ${url} failed with HTTP ${http_code}" >&2
+  cat "$response_file" >&2
+  return 1
+}
+
+if [ "$MODE" = "delete" ]; then
+  if ! WORKSPACE_ID="$(find_workspace_id)"; then
+    echo "No workspace named ${DISPLAY_NAME}. Nothing to delete."
+    exit 0
+  fi
+  http_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
+    -X DELETE "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}" \
+    -H "${auth_header[0]}")"
+  if [ "$http_code" != "200" ] && [ "$http_code" != "204" ]; then
+    echo "Delete of ${DISPLAY_NAME} failed with HTTP ${http_code}" >&2
+    cat /tmp/fabric-body.json >&2
+    exit 1
+  fi
+  echo "Deleted ${DISPLAY_NAME} (${WORKSPACE_ID})."
+  exit 0
+fi
+
+if [ "$MODE" != "sync" ]; then
+  echo "Usage: fabric-branch-workspace.sh sync|delete" >&2
+  exit 1
+fi
+
+if [ -z "$GIT_SHA" ] || [ -z "$GIT_OWNER" ] || [ -z "$GIT_REPO" ]; then
+  echo "GIT_SHA, GIT_OWNER, and GIT_REPO are required for sync." >&2
+  exit 1
+fi
+
+if ! WORKSPACE_ID="$(find_workspace_id)"; then
+  fabric_post "https://api.fabric.microsoft.com/v1/workspaces" \
+    "$(jq -nc --arg name "$DISPLAY_NAME" '{displayName:$name}')"
+  WORKSPACE_ID="$(find_workspace_id)"
+  if [ -z "${WORKSPACE_ID:-}" ]; then
+    echo "Created the workspace call but could not find ${DISPLAY_NAME}." >&2
+    exit 1
+  fi
+  echo "Created ${DISPLAY_NAME} (${WORKSPACE_ID})."
+else
+  echo "Reusing ${DISPLAY_NAME} (${WORKSPACE_ID})."
+fi
+
+assign_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
+  -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/assignToCapacity" \
+  -H "${auth_header[0]}" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -nc --arg id "$FABRIC_CAPACITY_ID" '{capacityId:$id}')")"
+if [ "$assign_code" -ge 300 ] && [ "$assign_code" != "409" ]; then
+  echo "Capacity assignment returned HTTP ${assign_code}. Continuing if the workspace already has a capacity." >&2
+  cat /tmp/fabric-body.json >&2
+fi
+
+status_code="$(curl -sS -o /tmp/fabric-git-status.json -w "%{http_code}" \
+  -H "${auth_header[0]}" \
+  "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/status")"
+
+if [ "$status_code" != "200" ]; then
+  connect_body="$(jq -nc \
+    --arg owner "$GIT_OWNER" \
+    --arg repo "$GIT_REPO" \
+    --arg branch "$BRANCH_NAME" \
+    --arg directory "$DIRECTORY" \
+    --arg connection "$FABRIC_GIT_CONNECTION_ID" \
+    '{
+      gitProviderDetails: {
+        gitProviderType: "GitHub",
+        ownerName: $owner,
+        repositoryName: $repo,
+        branchName: $branch,
+        directoryName: $directory
+      },
+      myGitCredentials: {
+        source: "ConfiguredConnection",
+        connectionId: $connection
+      }
+    }')"
+  fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/connect" "$connect_body"
+  fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/initializeConnection" \
+    '{"initializationStrategy":"PreferRemote"}'
+  echo "Connected ${DISPLAY_NAME} to ${GIT_OWNER}/${GIT_REPO}@${BRANCH_NAME} (${DIRECTORY})."
+  exit 0
+fi
+
+workspace_head="$(jq -r '.workspaceHead // empty' /tmp/fabric-git-status.json)"
+if [ -z "$workspace_head" ]; then
+  echo "Git status for ${DISPLAY_NAME} did not include workspaceHead." >&2
+  cat /tmp/fabric-git-status.json >&2
+  exit 1
+fi
+
+fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/updateFromGit" \
+  "$(jq -nc --arg head "$workspace_head" --arg remote "$GIT_SHA" '{workspaceHead:$head, remoteCommitHash:$remote}')"
+echo "Updated ${DISPLAY_NAME} from ${GIT_SHA}."

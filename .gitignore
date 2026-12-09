@@ -1,0 +1,35 @@
+# Credentials — never commit secrets
+automation/credentials/credentials*.json
+!automation/credentials/credentials_template.json
+
+# Built at release time by utils_build_parameter_file.py
+solution/**/parameter.yml
+automation/resources/parameters/environment_items.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.env
+
+# Tooling / OS
+.history/
+.DS_Store
+*.log
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints
+
+# IDE
+.idea/
+*.swp

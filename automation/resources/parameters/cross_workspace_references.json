@@ -1,0 +1,28 @@
+{
+  "_comment": "Maps cross-workspace item references used when building per-layer parameter.yml files. Populate after fabric_setup creates workspaces and items.",
+  "workspaces": {
+    "data-stores": {
+      "dev": "00000000-0000-0000-0000-000000000002"
+    },
+    "ingestion": {
+      "dev": "00000000-0000-0000-0000-000000000003"
+    },
+    "orchestration": {
+      "dev": "00000000-0000-0000-0000-000000000005"
+    },
+    "reporting": {
+      "dev": "00000000-0000-0000-0000-000000000006"
+    }
+  },
+  "lakehouses": {
+    "Landing": {
+      "dev": "00000000-0000-0000-0000-000000000011"
+    },
+    "Base": {
+      "dev": "00000000-0000-0000-0000-000000000012"
+    },
+    "Curated": {
+      "dev": "00000000-0000-0000-0000-000000000013"
+    }
+  }
+}

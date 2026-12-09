@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_poc_gold_orchestrator"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "40b92ae3-5482-432b-973e-f8dc61f9673b"
+  }
+}

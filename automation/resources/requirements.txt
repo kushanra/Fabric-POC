@@ -1,0 +1,8 @@
+# Pinned so a release behaves the same next week as it did when it was last tested.
+# These are the versions the last successful prd release ran with.
+# Upgrade deliberately: change a version here, release to tst, then prd.
+requests==2.34.2
+ms-fabric-cli==1.9.0
+azure-identity==1.27.0
+ruamel.yaml==0.19.1
+fabric-cicd==1.4.0

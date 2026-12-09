@@ -1,0 +1,25 @@
+name: Solution release single stage
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: false
+        default: tst
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-solution.yml
+    secrets: inherit
+
+  release:
+    needs: build
+    uses: ./.github/workflows/release-solution.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_poc_gold_fact_orders"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "931496a0-c9d0-403f-b669-f28450a8a480"
+  }
+}

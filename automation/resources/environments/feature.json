@@ -1,0 +1,27 @@
+{
+    "feature_name": "branch-{layer_name}-{feature_name}",
+    "capacity_name": "REPLACE_WITH_CAPACITY_NAME",
+    "generic": {
+        "merge_type": 2,
+        "environment_name": "feature",
+        "permissions": {
+            "Admin": [
+                {"type": "Group", "id": "00000000-0000-0000-0000-000000000000"}
+            ]
+        }
+    },
+    "layers": {
+        "ingestion": {
+            "git_directoryName": "solution/ingestion"
+        },
+        "data-stores": {
+            "git_directoryName": "solution/data-stores"
+        },
+        "orchestration": {
+            "git_directoryName": "solution/orchestration"
+        },
+        "reporting": {
+            "git_directoryName": "solution/reporting"
+        }
+    }
+}

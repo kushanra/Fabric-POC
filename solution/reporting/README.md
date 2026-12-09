@@ -1,0 +1,1 @@
+Power BI semantic models and reports. Shared workspaces are `dev-reporting`, `tst-reporting`, and `prd-reporting`. A feature branch `feature/reporting/<initials>-<issueKey>-<slug>` gets `branch-reporting-<issueKey>`, which GitHub Actions deletes after the pull request merges.

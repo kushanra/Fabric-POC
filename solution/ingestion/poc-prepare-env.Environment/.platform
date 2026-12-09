@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Environment",
+    "displayName": "poc-prepare-env",
+    "description": "Spark environment for silver and gold notebooks"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "d63fffbe-3f08-4114-bb5c-058fce5d0bb2"
+  }
+}

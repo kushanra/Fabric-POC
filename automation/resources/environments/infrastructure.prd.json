@@ -1,0 +1,35 @@
+{
+    "generic": {
+        "merge_type": 2,
+        "environment_name": "prd",
+        "permissions": {
+            "Admin": [
+                {"type": "Group", "id": "00000000-0000-0000-0000-000000000000"}
+            ]
+        }
+    },
+    "layers": {
+        "merge_type": 2,
+        "data-stores": {
+            "items": {
+                "Lakehouse": [
+                    {
+                        "item_name": "Landing",
+                        "skip_item_creation": false
+                    },
+                    {
+                        "item_name": "Base",
+                        "skip_item_creation": false
+                    },
+                    {
+                        "item_name": "Curated",
+                        "skip_item_creation": false
+                    }
+                ]
+            }
+        },
+        "ingestion": {},
+        "orchestration": {},
+        "reporting": {}
+    }
+}

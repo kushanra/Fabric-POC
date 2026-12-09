@@ -1,0 +1,55 @@
+{
+    "name": "{environment}-{layer}",
+    "generic": {
+        "capacity_name": "Trial-20261002T072206Z-1cVA6JLx-02plSPODGsQng",
+        "permissions": {
+            "Admin": [
+                {"type": "Group", "id": "00000000-0000-0000-0000-000000000000"}
+            ]
+        },
+        "fabric_connections": [
+            {
+                "name": "GenericConnectionName-DataPipeline",
+                "type": "FabricDataPipelines"
+            }
+        ]
+    },
+    "layers": {
+        "data-stores": {
+            "items": {
+                "Lakehouse": [
+                    {
+                        "item_name": "Landing",
+                        "skip_item_creation": false,
+                        "connection_name": "ConnectionName-Landing [{environment}]"
+                    },
+                    {
+                        "item_name": "Base",
+                        "skip_item_creation": false,
+                        "connection_name": "ConnectionName-Base [{environment}]"
+                    },
+                    {
+                        "item_name": "Curated",
+                        "skip_item_creation": false,
+                        "connection_name": "ConnectionName-Curated [{environment}]"
+                    }
+                ]
+            }
+        },
+        "ingestion": {
+            "create_workspace_identity": true
+        },
+        "orchestration": {
+            "create_workspace_identity": true
+        },
+        "reporting": {
+            "create_workspace_identity": true,
+            "directlake_bindings": [
+                {
+                    "semantic_model_name": "sm-poc-sample",
+                    "connection_name": "sm-{environment}-sql-fixed"
+                }
+            ]
+        }
+    }
+}

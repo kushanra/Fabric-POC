@@ -1,0 +1,23 @@
+# Template find/replace map used by fabric-cicd during release.
+# Replace placeholder GUIDs with real workspace / item IDs after fabric_setup.py.
+#
+# Pattern: find_value is the DEV id embedded in Git artifacts;
+# replace_value maps environment → target id.
+
+find_replace:
+  - find_value: "dev-item-id"
+    replace_value:
+      tst: "tst-item-id"
+      prd: "prd-item-id"
+
+  # Example entries (uncomment and fill after workspace setup):
+  # - find_value: "00000000-0000-0000-0000-000000000001"  # Workspace - data-stores
+  #   replace_value:
+  #     tst: "00000000-0000-0000-0000-000000000002"
+  #     prd: "00000000-0000-0000-0000-000000000003"
+  # - find_value: "00000000-0000-0000-0000-000000000011"  # Lakehouse: Landing
+  #   replace_value:
+  #     tst: "00000000-0000-0000-0000-000000000012"
+  #     prd: "00000000-0000-0000-0000-000000000013"
+
+key_value_replace: []
