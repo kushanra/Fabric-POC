@@ -39,7 +39,9 @@
         "dependsOn": [
           {
             "activity": "nb_poc_gold_dim_customer",
-            "dependencyConditions": ["Succeeded"]
+            "dependencyConditions": [
+              "Succeeded"
+            ]
           }
         ],
         "policy": {
