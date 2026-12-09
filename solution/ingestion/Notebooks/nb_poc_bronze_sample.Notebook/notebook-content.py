@@ -33,6 +33,8 @@ BRONZE_SCHEMA = "bronze"
 BRONZE_TABLE = "sample_orders"
 PIPELINE_NAME = "nb_poc_bronze_sample"
 SOURCE_SYSTEM = "sample"
+# DEMO-1 feature-branch check. Sample rows and the bronze overwrite are unchanged.
+print(f"Starting {PIPELINE_NAME} ({SOURCE_SYSTEM})")
 
 spark.conf.set("spark.databricks.delta.optimizeWrite.enabled", "true")
 spark.conf.set("spark.databricks.delta.autoCompact.enabled", "true")
