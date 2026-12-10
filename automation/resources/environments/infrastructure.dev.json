@@ -5,7 +5,7 @@
         "environment_name": "dev",
         "permissions": {
             "Admin": [
-                {"type": "User", "id": "a29b770f-c007-48dd-a6c1-227b83c92dfa"}
+                {"type": "Group", "id": "57122c23-0e64-4937-9943-47eacd92b2cf"}
             ]
         },
         "git_settings": {

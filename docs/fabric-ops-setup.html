@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric ops — how it is set up</title>
+<style>
+  :root {
+    --bg: #000;
+    --lilac: #c39fd5;
+    --sage: #a2b272;
+    --mauve: #9c8697;
+    --amber: #bb8e56;
+    --sand: #ccaf88;
+    --ink: #16130f;
+    --text: #f3f3f3;
+    --muted: #cfcfcf;
+    --dim: #8e8e8e;
+    --line: #2c2c2c;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Calibri, sans-serif;
+  }
+  body { overflow: hidden; }
+  #stage {
+    width: 1600px;
+    height: 900px;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    margin: -450px 0 0 -800px;
+    transform-origin: center center;
+    background: #000;
+  }
+  .slide {
+    position: absolute;
+    inset: 0;
+    padding: 64px 78px 72px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .slide.on { opacity: 1; pointer-events: auto; }
+  h1 {
+    margin: 0;
+    font-size: 54px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--lilac);
+    line-height: 1.12;
+  }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 42px;
+    font-weight: 600;
+    color: var(--lilac);
+    letter-spacing: -0.02em;
+  }
+  .sub {
+    margin: 14px 0 0;
+    font-size: 26px;
+    font-weight: 400;
+    color: #e8e8e8;
+  }
+  .lead {
+    margin: 0 0 28px;
+    font-size: 24px;
+    color: #ececec;
+  }
+  .foot {
+    position: absolute;
+    left: 72px;
+    right: 72px;
+    bottom: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #6d6d6d;
+    font-size: 16px;
+  }
+  .mark { display: block; }
+  .binary {
+    position: absolute;
+    top: 36px;
+    right: 48px;
+    color: #2a2a2a;
+    font-size: 22px;
+    line-height: 1.18;
+    letter-spacing: 0.18em;
+    font-weight: 500;
+    user-select: none;
+  }
+  .section-num {
+    margin: 150px 0 0;
+    font-size: 132px;
+    font-weight: 600;
+    color: #e6e6e6;
+    letter-spacing: -0.04em;
+    line-height: 0.9;
+  }
+  .section-title {
+    margin: 18px 0 0;
+    font-size: 48px;
+    font-weight: 500;
+    color: var(--lilac);
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+  }
+  .section-sub {
+    margin: 18px 0 0;
+    font-size: 24px;
+    font-style: italic;
+    color: #d0d0d0;
+  }
+  .bars { margin-top: 54px; display: flex; flex-direction: column; gap: 18px; width: 760px; }
+  .bar {
+    height: 74px;
+    display: flex;
+    align-items: center;
+    padding: 0 28px;
+    font-size: 26px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .bar.sage { background: var(--sage); }
+  .bar.mauve { background: var(--mauve); color: #1a1218; }
+  .bar.amber { background: var(--amber); }
+  .bar.sand { background: var(--sand); }
+  .grid4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 22px;
+    margin-top: 28px;
+  }
+  .card {
+    background: #0c0c0c;
+    border: 1px solid #2a2a2a;
+    min-height: 430px;
+    padding: 22px 22px 18px;
+  }
+  .card h3 {
+    margin: 0 0 14px;
+    font-size: 26px;
+    font-weight: 650;
+  }
+  .card ul { margin: 0; padding-left: 18px; }
+  .card li { margin: 0 0 10px; font-size: 18px; line-height: 1.35; color: #ececec; }
+  .card .path {
+    margin-top: 18px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 15px;
+    color: var(--lilac);
+  }
+  .card.sage { border-top: 8px solid var(--sage); }
+  .card.mauve { border-top: 8px solid var(--mauve); }
+  .card.amber { border-top: 8px solid var(--amber); }
+  .card.sand { border-top: 8px solid var(--sand); }
+  .card.sage h3 { color: var(--sage); }
+  .card.mauve h3 { color: #d7c3d2; }
+  .card.amber h3 { color: var(--amber); }
+  .card.sand h3 { color: var(--sand); }
+  .strip {
+    margin-top: 22px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+  }
+  .strip div {
+    border: 1px solid #2a2a2a;
+    padding: 14px 18px;
+    font-size: 18px;
+    color: #e4e4e4;
+  }
+  .strip strong { color: #fff; font-weight: 600; }
+  .strip code, code.k {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    color: var(--lilac);
+    font-size: 0.95em;
+  }
+  .flow {
+    display: grid;
+    grid-template-columns: 1fr 36px 1fr 36px 1fr 36px 1fr;
+    gap: 8px;
+    align-items: stretch;
+    margin-top: 36px;
+  }
+  .step {
+    padding: 22px 20px 18px;
+    min-height: 430px;
+  }
+  .step h3 { margin: 0 0 12px; font-size: 26px; color: var(--ink); }
+  .step p { margin: 0 0 12px; font-size: 18px; line-height: 1.4; color: #241c14; }
+  .step .who {
+    margin-top: 16px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #3a2e22;
+  }
+  .chev {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #5a5a5a;
+    font-size: 34px;
+  }
+  .cols3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 22px;
+    margin-top: 26px;
+  }
+  .panel {
+    border: 1px solid #2e2e2e;
+    padding: 22px 22px 16px;
+    min-height: 470px;
+    background: #070707;
+  }
+  .panel .tag {
+    display: inline-block;
+    padding: 4px 10px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink);
+    margin-bottom: 14px;
+  }
+  .panel h3 { margin: 0 0 12px; font-size: 28px; color: #fff; font-weight: 600; }
+  .panel p, .panel li { font-size: 18px; line-height: 1.4; color: #e7e7e7; }
+  .panel ul { margin: 8px 0 0; padding-left: 18px; }
+  .panel li { margin-bottom: 8px; }
+  .note {
+    margin-top: 18px;
+    font-size: 18px;
+    color: #d5d5d5;
+  }
+  svg.arch { width: 100%; height: 640px; display: block; margin-top: 8px; }
+  .hint { margin-top: 36px; color: #8a8a8a; font-size: 18px; }
+  .hit-prev, .hit-next {
+    position: absolute;
+    top: 0;
+    bottom: 52px;
+    z-index: 3;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+  .hit-prev { left: 0; width: 8%; }
+  .hit-next { right: 0; width: 14%; }
+  @media (prefers-reduced-motion: no-preference) {
+    .slide { transition: opacity 180ms linear; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+
+<section class="slide on" aria-label="Title">
+  <div class="binary" aria-hidden="true">110101<br>011100<br>010110<br>110101<br>001010<br>010110<br>110100<br>011100<br>101010<br>110101<br>001100</div>
+  <svg class="mark" width="120" height="40" viewBox="0 0 120 40" aria-hidden="true">
+    <circle cx="16" cy="20" r="12" fill="#a2b272"/>
+    <circle cx="36" cy="20" r="12" fill="#c39fd5"/>
+    <text x="56" y="27" fill="#f2f2f2" font-family="Segoe UI, sans-serif" font-size="24" font-weight="650">9</text>
+    <text x="74" y="27" fill="#bb8e56" font-family="Segoe UI, sans-serif" font-size="24" font-weight="650">x</text>
+  </svg>
+  <h1 style="margin-top:210px; max-width:1100px;">How Fabric ops is set up</h1>
+  <p class="sub">GitHub, Microsoft Entra, and Microsoft Fabric</p>
+  <p class="hint">Arrow keys or click to move through the slides</p>
+  <div class="foot"><span></span><span>1</span></div>
+</section>
+
+<section class="slide" aria-label="Contents">
+  <h2>What this covers</h2>
+  <div class="bars">
+    <div class="bar sage">1. Workspaces, split by purpose</div>
+    <div class="bar mauve">2. Entra, and how Actions sign in</div>
+    <div class="bar amber">3. GitHub connected to each workspace</div>
+    <div class="bar sand">4. Create, update, release, and delete</div>
+  </div>
+  <div class="foot"><span class="brand"></span><span>2</span></div>
+</section>
+
+<section class="slide" aria-label="Section workspaces">
+  <div class="binary" aria-hidden="true">110101<br>011100<br>010110<br>110101<br>001010<br>010110</div>
+  <div class="section-num">01</div>
+  <div class="section-title">Workspaces</div>
+  <p class="section-sub">Four purposes, three standing environments, plus a branch workspace</p>
+  <div class="foot"><span class="brand"></span><span>3</span></div>
+</section>
+
+<section class="slide" aria-label="Workspace categories">
+  <h2>Workspaces by purpose</h2>
+  <p class="lead">Each purpose is its own workspace. The same four exist for dev, tst, and prd.</p>
+  <div class="grid4">
+    <article class="card sage">
+      <h3>Ingestion</h3>
+      <ul>
+        <li>Notebooks</li>
+        <li>Copy jobs and dataflows</li>
+        <li>Spark environments</li>
+        <li>Workspace identity</li>
+      </ul>
+      <div class="path">solution/ingestion</div>
+    </article>
+    <article class="card mauve">
+      <h3>Data stores</h3>
+      <ul>
+        <li>Lakehouse Landing</li>
+        <li>Lakehouse Base</li>
+        <li>Lakehouse Curated</li>
+        <li>Kept apart from pipelines and notebooks</li>
+      </ul>
+      <div class="path">solution/data-stores</div>
+    </article>
+    <article class="card amber">
+      <h3>Orchestration</h3>
+      <ul>
+        <li>Pipelines only</li>
+        <li>Workspace identity</li>
+        <li>Access can be limited to this workspace</li>
+      </ul>
+      <div class="path">solution/orchestration</div>
+    </article>
+    <article class="card sand">
+      <h3>Reporting</h3>
+      <ul>
+        <li>Semantic models</li>
+        <li>Reports</li>
+        <li>Workspace identity</li>
+      </ul>
+      <div class="path">solution/reporting</div>
+    </article>
+  </div>
+  <div class="strip">
+    <div><strong>Standing.</strong> <code>{env}-{layer}</code> — dev, tst, prd. Example: <code>dev-ingestion</code>.</div>
+    <div><strong>Feature.</strong> <code>branch-{layer}-{issue}</code>. One workspace for one branch. It never replaces the standing set.</div>
+  </div>
+  <div class="foot"><span class="brand"></span><span>4</span></div>
+</section>
+
+<section class="slide" aria-label="Section identity and git">
+  <div class="binary" aria-hidden="true">110101<br>011100<br>010110<br>110101<br>001010<br>010110</div>
+  <div class="section-num">02</div>
+  <div class="section-title">Identity and Git</div>
+  <p class="section-sub">Entra signs the automation in. GitHub is the source each workspace reads.</p>
+  <div class="foot"><span class="brand"></span><span>5</span></div>
+</section>
+
+<section class="slide" aria-label="Entra">
+  <h2>Microsoft Entra</h2>
+  <p class="lead">Every workflow calls Fabric as an app registration, not as a person.</p>
+  <svg class="arch" viewBox="0 0 1440 560" role="img" aria-label="Entra issues a token that GitHub Actions sends to the Fabric API">
+    <rect x="470" y="8" width="500" height="92" fill="#141014" stroke="#c39fd5" stroke-width="2"/>
+    <text x="720" y="44" text-anchor="middle" fill="#c39fd5" font-size="26" font-family="Segoe UI, sans-serif" font-weight="650">Microsoft Entra ID</text>
+    <text x="720" y="74" text-anchor="middle" fill="#f3f3f3" font-size="18" font-family="Segoe UI, sans-serif">App registration · service principal · tenant</text>
+    <line x1="720" y1="100" x2="720" y2="148" stroke="#6a6a6a" stroke-width="2"/>
+    <polygon points="720,160 712,146 728,146" fill="#6a6a6a"/>
+    <text x="736" y="136" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">client credentials · scope api.fabric.microsoft.com</text>
+
+    <rect x="20" y="176" width="430" height="210" fill="#10140c" stroke="#a2b272" stroke-width="2"/>
+    <text x="235" y="214" text-anchor="middle" fill="#a2b272" font-size="24" font-family="Segoe UI, sans-serif" font-weight="650">GitHub secrets</text>
+    <text x="44" y="256" fill="#f3f3f3" font-size="18" font-family="Consolas, monospace">FABRIC_TENANT_ID</text>
+    <text x="44" y="286" fill="#f3f3f3" font-size="18" font-family="Consolas, monospace">FABRIC_CLIENT_ID</text>
+    <text x="44" y="316" fill="#f3f3f3" font-size="18" font-family="Consolas, monospace">FABRIC_CLIENT_SECRET</text>
+    <text x="44" y="356" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">Setup also uses GIT_PAT to create the GitHub connection.</text>
+
+    <rect x="505" y="176" width="430" height="210" fill="#14110c" stroke="#bb8e56" stroke-width="2"/>
+    <text x="720" y="214" text-anchor="middle" fill="#bb8e56" font-size="24" font-family="Segoe UI, sans-serif" font-weight="650">GitHub Actions</text>
+    <text x="529" y="258" fill="#f3f3f3" font-size="18" font-family="Segoe UI, sans-serif">POST login.microsoftonline.com</text>
+    <text x="529" y="288" fill="#f3f3f3" font-size="18" font-family="Segoe UI, sans-serif">/{tenant}/oauth2/v2.0/token</text>
+    <text x="529" y="328" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">grant_type = client_credentials</text>
+    <text x="529" y="356" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">Bearer token on every Fabric call</text>
+
+    <rect x="990" y="176" width="430" height="210" fill="#12100e" stroke="#ccaf88" stroke-width="2"/>
+    <text x="1205" y="214" text-anchor="middle" fill="#ccaf88" font-size="24" font-family="Segoe UI, sans-serif" font-weight="650">Fabric API</text>
+    <text x="1014" y="258" fill="#f3f3f3" font-size="18" font-family="Segoe UI, sans-serif">Workspaces, role assignments</text>
+    <text x="1014" y="288" fill="#f3f3f3" font-size="18" font-family="Segoe UI, sans-serif">Capacity, Git connect, publish</text>
+    <text x="1014" y="328" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">Tenant setting: service principals</text>
+    <text x="1014" y="356" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">can use Fabric APIs</text>
+
+    <line x1="450" y1="280" x2="493" y2="280" stroke="#6a6a6a" stroke-width="2"/>
+    <polygon points="505,280 491,272 491,288" fill="#6a6a6a"/>
+    <line x1="935" y1="280" x2="978" y2="280" stroke="#6a6a6a" stroke-width="2"/>
+    <polygon points="990,280 976,272 976,288" fill="#6a6a6a"/>
+
+    <text x="720" y="450" text-anchor="middle" fill="#f3f3f3" font-size="20" font-family="Segoe UI, sans-serif">Workspace Admin is an Entra principal from configuration — a user or a group. No interactive sign-in in the workflow.</text>
+    <text x="720" y="488" text-anchor="middle" fill="#cfcfcf" font-size="18" font-family="Segoe UI, sans-serif">Git sync also needs the tenant setting that allows workspace items to synchronize with Git, for the group that contains this service principal.</text>
+    <text x="720" y="526" text-anchor="middle" fill="#cfcfcf" font-size="18" font-family="Segoe UI, sans-serif">Ingestion, orchestration, and reporting each get a Fabric workspace identity during setup.</text>
+  </svg>
+  <div class="foot"><span class="brand"></span><span>6</span></div>
+</section>
+
+<section class="slide" aria-label="GitHub connection">
+  <h2>One repository, one folder per workspace</h2>
+  <p class="lead">Fabric Git provider is GitHub. Credentials are a configured connection, not a token in the workspace.</p>
+  <svg class="arch" viewBox="0 0 1440 560" role="img" aria-label="Four Git folders connect to four Fabric workspaces">
+    <rect x="40" y="20" width="520" height="500" fill="#0c0c0c" stroke="#2e2e2e"/>
+    <text x="300" y="56" text-anchor="middle" fill="#c39fd5" font-size="24" font-family="Segoe UI, sans-serif" font-weight="650">GitHub repository</text>
+    <text x="300" y="82" text-anchor="middle" fill="#cfcfcf" font-size="15" font-family="Segoe UI, sans-serif">Standing workspaces track main when Git settings exist.</text>
+    <text x="300" y="102" text-anchor="middle" fill="#cfcfcf" font-size="15" font-family="Segoe UI, sans-serif">A feature workspace tracks its own branch.</text>
+
+    <rect x="70" y="120" width="460" height="72" fill="#14180e" stroke="#a2b272"/>
+    <text x="90" y="163" fill="#f3f3f3" font-size="22" font-family="Consolas, monospace">solution/ingestion</text>
+    <rect x="70" y="208" width="460" height="72" fill="#161216" stroke="#9c8697"/>
+    <text x="90" y="251" fill="#f3f3f3" font-size="22" font-family="Consolas, monospace">solution/data-stores</text>
+    <rect x="70" y="296" width="460" height="72" fill="#18140e" stroke="#bb8e56"/>
+    <text x="90" y="339" fill="#f3f3f3" font-size="22" font-family="Consolas, monospace">solution/orchestration</text>
+    <rect x="70" y="384" width="460" height="72" fill="#181410" stroke="#ccaf88"/>
+    <text x="90" y="427" fill="#f3f3f3" font-size="22" font-family="Consolas, monospace">solution/reporting</text>
+
+    <line x1="560" y1="156" x2="760" y2="156" stroke="#5c5c5c" stroke-width="2"/>
+    <line x1="560" y1="244" x2="760" y2="244" stroke="#5c5c5c" stroke-width="2"/>
+    <line x1="560" y1="332" x2="760" y2="332" stroke="#5c5c5c" stroke-width="2"/>
+    <line x1="560" y1="420" x2="760" y2="420" stroke="#5c5c5c" stroke-width="2"/>
+    <polygon points="772,156 758,148 758,164" fill="#5c5c5c"/>
+    <polygon points="772,244 758,236 758,252" fill="#5c5c5c"/>
+    <polygon points="772,332 758,324 758,340" fill="#5c5c5c"/>
+    <polygon points="772,420 758,412 758,428" fill="#5c5c5c"/>
+    <text x="660" y="118" text-anchor="middle" fill="#9a9a9a" font-size="15" font-family="Segoe UI, sans-serif">git/connect</text>
+
+    <rect x="780" y="20" width="620" height="500" fill="#0c0c0c" stroke="#2e2e2e"/>
+    <text x="1090" y="58" text-anchor="middle" fill="#c39fd5" font-size="24" font-family="Segoe UI, sans-serif" font-weight="650">Fabric workspace</text>
+    <text x="1090" y="88" text-anchor="middle" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">connection id · PreferRemote · later pushes use updateFromGit</text>
+
+    <rect x="820" y="120" width="540" height="72" fill="#14180e" stroke="#a2b272"/>
+    <text x="840" y="163" fill="#f3f3f3" font-size="22" font-family="Segoe UI, sans-serif">ingestion workspace</text>
+    <rect x="820" y="208" width="540" height="72" fill="#161216" stroke="#9c8697"/>
+    <text x="840" y="251" fill="#f3f3f3" font-size="22" font-family="Segoe UI, sans-serif">data-stores workspace</text>
+    <rect x="820" y="296" width="540" height="72" fill="#18140e" stroke="#bb8e56"/>
+    <text x="840" y="339" fill="#f3f3f3" font-size="22" font-family="Segoe UI, sans-serif">orchestration workspace</text>
+    <rect x="820" y="384" width="540" height="72" fill="#181410" stroke="#ccaf88"/>
+    <text x="840" y="427" fill="#f3f3f3" font-size="22" font-family="Segoe UI, sans-serif">reporting workspace</text>
+  </svg>
+  <div class="foot"><span class="brand"></span><span>7</span></div>
+</section>
+
+<section class="slide" aria-label="Section automation">
+  <div class="binary" aria-hidden="true">110101<br>011100<br>010110<br>110101<br>001010<br>010110</div>
+  <div class="section-num">03</div>
+  <div class="section-title">Automation</div>
+  <p class="section-sub">GitHub Actions create the branch workspace, and delete it after the merge</p>
+  <div class="foot"><span class="brand"></span><span>8</span></div>
+</section>
+
+<section class="slide" aria-label="Feature branch lifecycle">
+  <h2>A feature branch gets its own workspace</h2>
+  <p class="lead">Push to <code class="k">feature/&lt;layer&gt;/…</code> runs the sync. A later push updates the same workspace from Git.</p>
+  <div class="flow">
+    <article class="step" style="background:#a2b272">
+      <h3>Push</h3>
+      <p>Branch shape <code style="font-family:Consolas,monospace;font-size:15px">feature/&lt;layer&gt;/&lt;initials&gt;-&lt;issue&gt;-&lt;slug&gt;</code></p>
+      <p>Layer is ingestion, data-stores, orchestration, or reporting.</p>
+      <p>Example: <code style="font-family:Consolas,monospace;font-size:15px">feature/ingestion/ab-DEMO-1-sample</code></p>
+      <div class="who">fabric-feature-branch</div>
+    </article>
+    <div class="chev" aria-hidden="true">›</div>
+    <article class="step" style="background:#9c8697">
+      <h3>Create</h3>
+      <p>If <code style="font-family:Consolas,monospace;font-size:16px">branch-&lt;layer&gt;-&lt;issue&gt;</code> is missing, Actions creates it.</p>
+      <p>Assigns the Entra admin and the Fabric capacity.</p>
+      <div class="who">Fabric REST</div>
+    </article>
+    <div class="chev" aria-hidden="true">›</div>
+    <article class="step" style="background:#bb8e56">
+      <h3>Connect Git</h3>
+      <p>Connects that workspace to this repo, this branch, and <code style="font-family:Consolas,monospace;font-size:16px">solution/&lt;layer&gt;</code>.</p>
+      <p>First time: initialize, prefer remote. Next push: update from Git, prefer remote.</p>
+      <div class="who">FABRIC_GIT_CONNECTION_ID</div>
+    </article>
+    <div class="chev" aria-hidden="true">›</div>
+    <article class="step" style="background:#ccaf88">
+      <h3>Work there</h3>
+      <p>The branch workspace stays separate from dev, tst, and prd.</p>
+      <p>Review looks at the pull request and at that workspace.</p>
+      <div class="who">Isolated capacity workspace</div>
+    </article>
+  </div>
+  <div class="foot"><span class="brand"></span><span>9</span></div>
+</section>
+
+<section class="slide" aria-label="Cleanup rules">
+  <h2>Merge deletes the branch workspace</h2>
+  <p class="lead"><code class="k">fabric-feature-cleanup</code> runs when a pull request into main is merged. Closing it without a merge leaves the workspace.</p>
+  <div class="cols3">
+    <article class="panel">
+      <span class="tag" style="background:#a2b272">Deletes</span>
+      <h3>Only branch-*</h3>
+      <ul>
+        <li><code class="k">branch-ingestion-…</code></li>
+        <li><code class="k">branch-data-stores-…</code></li>
+        <li><code class="k">branch-orchestration-…</code></li>
+        <li><code class="k">branch-reporting-…</code></li>
+      </ul>
+      <p>The name comes from the layer and the issue key in the branch. Anything else is refused.</p>
+    </article>
+    <article class="panel">
+      <span class="tag" style="background:#bb8e56">Leaves alone</span>
+      <h3>Standing workspaces</h3>
+      <ul>
+        <li>dev-ingestion and the other dev workspaces</li>
+        <li>tst-* </li>
+        <li>prd-*</li>
+      </ul>
+      <p>A merge does not publish into dev, tst, or prd. Those move on a different workflow.</p>
+    </article>
+    <article class="panel">
+      <span class="tag" style="background:#ccaf88">Separate switch</span>
+      <h3>Manual cleanup</h3>
+      <ul>
+        <li><code class="k">solution-cleanup</code></li>
+        <li>Input is a list, default dev, tst, prd</li>
+        <li>Deletes those standing workspaces</li>
+      </ul>
+      <p>That workflow does not delete branch workspaces.</p>
+    </article>
+  </div>
+  <div class="foot"><span class="brand"></span><span>10</span></div>
+</section>
+
+<section class="slide" aria-label="Standing environments and release">
+  <h2>Standing environments are a different path</h2>
+  <p class="lead">Setup builds them. Release publishes into workspaces that already exist. Feature sync does neither.</p>
+  <div class="cols3">
+    <article class="panel">
+      <span class="tag" style="background:#a2b272">Manual</span>
+      <h3>solution-setup</h3>
+      <ul>
+        <li>Default environments: dev, tst, prd</li>
+        <li>Creates the four workspaces on the capacity</li>
+        <li>Creates Landing, Base, and Curated</li>
+        <li>Assigns the Entra admin</li>
+        <li>Creates workspace identities</li>
+        <li>Where Git settings exist, creates the GitHub connection with GIT_PAT and connects each folder</li>
+      </ul>
+    </article>
+    <article class="panel">
+      <span class="tag" style="background:#bb8e56">Publish</span>
+      <h3>solution-release</h3>
+      <ul>
+        <li>Build writes the parameter file, then fabric-cicd publishes each layer</li>
+        <li>Single stage: one environment, default tst</li>
+        <li>Multistage: tst, then prd — also on a push to <code class="k">releases/release*</code></li>
+        <li>Octopus: merges open feature pull requests onto a temporary branch, then starts the single-stage release</li>
+      </ul>
+    </article>
+    <article class="panel">
+      <span class="tag" style="background:#9c8697">Same sign-in</span>
+      <h3>Same Entra app</h3>
+      <ul>
+        <li>Tenant, client id, client secret</li>
+        <li>fabric-cicd uses that credential to publish</li>
+        <li>Item ids are remapped per environment</li>
+        <li>dev Git settings in this repo point the standing dev workspaces at main</li>
+      </ul>
+    </article>
+  </div>
+  <div class="foot"><span class="brand"></span><span>11</span></div>
+</section>
+
+<section class="slide" aria-label="How the pieces connect">
+  <h2>How the pieces connect</h2>
+  <svg class="arch" viewBox="0 0 1440 640" role="img" aria-label="Entra, GitHub, Actions, and Fabric workspaces and how they connect">
+    <rect x="520" y="0" width="400" height="78" fill="#141014" stroke="#c39fd5" stroke-width="2"/>
+    <text x="720" y="32" text-anchor="middle" fill="#c39fd5" font-size="22" font-family="Segoe UI, sans-serif" font-weight="650">Microsoft Entra ID</text>
+    <text x="720" y="58" text-anchor="middle" fill="#f3f3f3" font-size="16" font-family="Segoe UI, sans-serif">service principal</text>
+
+    <line x1="720" y1="78" x2="720" y2="118" stroke="#666" stroke-width="2"/>
+    <polygon points="720,128 712,114 728,114" fill="#666"/>
+
+    <rect x="40" y="140" width="400" height="200" fill="#10140c" stroke="#a2b272" stroke-width="2"/>
+    <text x="240" y="174" text-anchor="middle" fill="#a2b272" font-size="22" font-family="Segoe UI, sans-serif" font-weight="650">GitHub</text>
+    <text x="64" y="210" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">Repo folders for the four layers</text>
+    <text x="64" y="238" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">Branches: main and feature/…</text>
+    <text x="64" y="266" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">Actions workflows</text>
+    <text x="64" y="304" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">Secrets stay in GitHub</text>
+
+    <rect x="520" y="140" width="400" height="200" fill="#14110c" stroke="#bb8e56" stroke-width="2"/>
+    <text x="720" y="174" text-anchor="middle" fill="#bb8e56" font-size="22" font-family="Segoe UI, sans-serif" font-weight="650">GitHub Actions</text>
+    <text x="544" y="210" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">Feature push → create or update</text>
+    <text x="544" y="238" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">Merged PR → delete branch-*</text>
+    <text x="544" y="266" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">Manual setup and cleanup</text>
+    <text x="544" y="304" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">Release publishes with fabric-cicd</text>
+
+    <rect x="1000" y="140" width="400" height="200" fill="#12100e" stroke="#ccaf88" stroke-width="2"/>
+    <text x="1200" y="174" text-anchor="middle" fill="#ccaf88" font-size="22" font-family="Segoe UI, sans-serif" font-weight="650">Fabric capacity</text>
+    <text x="1024" y="210" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">dev · tst · prd</text>
+    <text x="1024" y="238" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">four workspaces each</text>
+    <text x="1024" y="266" fill="#f3f3f3" font-size="17" font-family="Segoe UI, sans-serif">branch workspace on demand</text>
+    <text x="1024" y="304" fill="#cfcfcf" font-size="16" font-family="Segoe UI, sans-serif">Git connection id on the feature path</text>
+
+    <line x1="440" y1="230" x2="508" y2="230" stroke="#666" stroke-width="2"/>
+    <polygon points="520,230 506,222 506,238" fill="#666"/>
+    <text x="480" y="218" text-anchor="middle" fill="#9a9a9a" font-size="13" font-family="Segoe UI, sans-serif">run</text>
+    <line x1="920" y1="230" x2="988" y2="230" stroke="#666" stroke-width="2"/>
+    <polygon points="1000,230 986,222 986,238" fill="#666"/>
+    <text x="960" y="218" text-anchor="middle" fill="#9a9a9a" font-size="13" font-family="Segoe UI, sans-serif">API</text>
+
+    <rect x="40" y="400" width="660" height="210" fill="#0c0c0c" stroke="#2a2a2a"/>
+    <text x="370" y="434" text-anchor="middle" fill="#fff" font-size="18" font-family="Segoe UI, sans-serif" font-weight="650">Feature path — Git is the workspace</text>
+    <text x="64" y="472" fill="#e8e8e8" font-size="17" font-family="Segoe UI, sans-serif">Push creates branch-&lt;layer&gt;-&lt;issue&gt; and connects it to that branch folder.</text>
+    <text x="64" y="504" fill="#e8e8e8" font-size="17" font-family="Segoe UI, sans-serif">Another push updates from Git. Prefer remote.</text>
+    <text x="64" y="536" fill="#e8e8e8" font-size="17" font-family="Segoe UI, sans-serif">Merge into main deletes that workspace only.</text>
+    <text x="64" y="576" fill="#a2b272" font-size="16" font-family="Segoe UI, sans-serif">fabric-feature-branch · fabric-feature-cleanup</text>
+
+    <rect x="740" y="400" width="660" height="210" fill="#0c0c0c" stroke="#2a2a2a"/>
+    <text x="1070" y="434" text-anchor="middle" fill="#fff" font-size="18" font-family="Segoe UI, sans-serif" font-weight="650">Standing path — setup, then release</text>
+    <text x="764" y="472" fill="#e8e8e8" font-size="17" font-family="Segoe UI, sans-serif">Setup creates dev, tst, and prd workspaces and the lakehouses.</text>
+    <text x="764" y="504" fill="#e8e8e8" font-size="17" font-family="Segoe UI, sans-serif">Dev is connected to main, one folder per workspace.</text>
+    <text x="764" y="536" fill="#e8e8e8" font-size="17" font-family="Segoe UI, sans-serif">Release publishes the solution into tst, then prd.</text>
+    <text x="764" y="576" fill="#bb8e56" font-size="16" font-family="Segoe UI, sans-serif">solution-setup · solution-release-* · solution-cleanup</text>
+
+    <path d="M240 340 C240 370, 200 380, 200 400" fill="none" stroke="#3d3d3d" stroke-width="2"/>
+    <path d="M1200 340 C1200 370, 1240 380, 1240 400" fill="none" stroke="#3d3d3d" stroke-width="2"/>
+  </svg>
+  <div class="foot"><span class="brand"></span><span>12</span></div>
+</section>
+
+<section class="slide" aria-label="Workflow map">
+  <h2>Which workflow does what</h2>
+  <p class="lead">Feature workflows are automatic. Setup, cleanup, and release are started on purpose, except the multistage release.</p>
+  <svg class="arch" viewBox="0 0 1440 560" role="img" aria-label="Triggers and the Fabric result of each workflow">
+    <text x="40" y="36" fill="#8e8e8e" font-size="16" font-family="Segoe UI, sans-serif">Trigger</text>
+    <text x="520" y="36" fill="#8e8e8e" font-size="16" font-family="Segoe UI, sans-serif">Workflow</text>
+    <text x="980" y="36" fill="#8e8e8e" font-size="16" font-family="Segoe UI, sans-serif">Fabric result</text>
+
+    <g font-family="Segoe UI, sans-serif" font-size="18">
+      <rect x="30" y="58" width="430" height="64" fill="#14180e" stroke="#a2b272"/>
+      <text x="50" y="96" fill="#f3f3f3">Push feature/&lt;layer&gt;/…</text>
+      <rect x="500" y="58" width="440" height="64" fill="#10140c" stroke="#a2b272"/>
+      <text x="520" y="96" fill="#a2b272">fabric-feature-branch</text>
+      <rect x="980" y="58" width="430" height="64" fill="#10140c" stroke="#a2b272"/>
+      <text x="1000" y="96" fill="#f3f3f3">Create or update branch-*</text>
+
+      <rect x="30" y="140" width="430" height="64" fill="#18140e" stroke="#bb8e56"/>
+      <text x="50" y="178" fill="#f3f3f3">Pull request merged to main</text>
+      <rect x="500" y="140" width="440" height="64" fill="#14110c" stroke="#bb8e56"/>
+      <text x="520" y="178" fill="#bb8e56">fabric-feature-cleanup</text>
+      <rect x="980" y="140" width="430" height="64" fill="#14110c" stroke="#bb8e56"/>
+      <text x="1000" y="178" fill="#f3f3f3">Delete that branch-*</text>
+
+      <rect x="30" y="222" width="430" height="64" fill="#141014" stroke="#c39fd5"/>
+      <text x="50" y="260" fill="#f3f3f3">Manual</text>
+      <rect x="500" y="222" width="440" height="64" fill="#141014" stroke="#c39fd5"/>
+      <text x="520" y="260" fill="#c39fd5">solution-setup</text>
+      <rect x="980" y="222" width="430" height="64" fill="#141014" stroke="#c39fd5"/>
+      <text x="1000" y="260" fill="#f3f3f3">Create dev / tst / prd</text>
+
+      <rect x="30" y="304" width="430" height="64" fill="#161216" stroke="#9c8697"/>
+      <text x="50" y="342" fill="#f3f3f3">Manual</text>
+      <rect x="500" y="304" width="440" height="64" fill="#161216" stroke="#9c8697"/>
+      <text x="520" y="342" fill="#d7c3d2">solution-cleanup</text>
+      <rect x="980" y="304" width="430" height="64" fill="#161216" stroke="#9c8697"/>
+      <text x="1000" y="342" fill="#f3f3f3">Delete those environments</text>
+
+      <rect x="30" y="386" width="430" height="64" fill="#181410" stroke="#ccaf88"/>
+      <text x="50" y="424" fill="#f3f3f3">Manual, or releases/release*</text>
+      <rect x="500" y="386" width="440" height="64" fill="#181410" stroke="#ccaf88"/>
+      <text x="520" y="424" fill="#ccaf88">solution-release-*</text>
+      <rect x="980" y="386" width="430" height="64" fill="#181410" stroke="#ccaf88"/>
+      <text x="1000" y="424" fill="#f3f3f3">Publish into tst, then prd</text>
+
+      <rect x="30" y="468" width="430" height="64" fill="#121212" stroke="#5a5a5a"/>
+      <text x="50" y="506" fill="#f3f3f3">Manual</text>
+      <rect x="500" y="468" width="440" height="64" fill="#121212" stroke="#5a5a5a"/>
+      <text x="520" y="506" fill="#e8e8e8">solution-release-octopus</text>
+      <rect x="980" y="468" width="430" height="64" fill="#121212" stroke="#5a5a5a"/>
+      <text x="1000" y="506" fill="#f3f3f3">Merge feature PRs, then release</text>
+    </g>
+  </svg>
+  <div class="foot"><span class="brand"></span><span>13</span></div>
+</section>
+
+<section class="slide" aria-label="Close">
+  <div class="binary" aria-hidden="true">110101<br>011100<br>010110<br>110101<br>001010<br>010110<br>110100<br>011100</div>
+  <h1 style="margin-top:280px">Thank you</h1>
+  <p class="sub">Questions and discussion</p>
+  <div class="foot"><span class="brand"></span><span>14</span></div>
+</section>
+
+<button class="hit-prev" type="button" aria-label="Previous slide"></button>
+<button class="hit-next" type="button" aria-label="Next slide"></button>
+</div>
+
+<script>
+(function () {
+  var stage = document.getElementById("stage");
+  var slides = Array.prototype.slice.call(stage.querySelectorAll(".slide"));
+  var index = 0;
+  var mark = '<svg class="mark" width="78" height="26" viewBox="0 0 120 40" aria-hidden="true"><circle cx="16" cy="20" r="12" fill="#a2b272"/><circle cx="36" cy="20" r="12" fill="#c39fd5"/><text x="56" y="27" fill="#f2f2f2" font-family="Segoe UI, sans-serif" font-size="24" font-weight="650">9</text><text x="74" y="27" fill="#bb8e56" font-family="Segoe UI, sans-serif" font-size="24" font-weight="650">x</text></svg>';
+  Array.prototype.forEach.call(stage.querySelectorAll(".brand"), function (node) {
+    node.innerHTML = mark;
+  });
+
+  function fit() {
+    var scale = Math.min(window.innerWidth / 1600, window.innerHeight / 900);
+    stage.style.transform = "scale(" + scale + ")";
+  }
+
+  function show(next) {
+    index = Math.max(0, Math.min(slides.length - 1, next));
+    slides.forEach(function (slide, i) {
+      var on = i === index;
+      slide.classList.toggle("on", on);
+      if (on) slide.removeAttribute("aria-hidden");
+      else slide.setAttribute("aria-hidden", "true");
+    });
+  }
+
+  stage.querySelector(".hit-next").addEventListener("click", function () { show(index + 1); });
+  stage.querySelector(".hit-prev").addEventListener("click", function () { show(index - 1); });
+  document.addEventListener("keydown", function (event) {
+    var key = event.key;
+    if (key === "ArrowRight" || key === "PageDown" || key === " ") {
+      event.preventDefault();
+      show(index + 1);
+    } else if (key === "ArrowLeft" || key === "PageUp" || key === "Backspace") {
+      event.preventDefault();
+      show(index - 1);
+    } else if (key === "Home") {
+      show(0);
+    } else if (key === "End") {
+      show(slides.length - 1);
+    }
+  });
+
+  window.addEventListener("resize", fit);
+  fit();
+  show(0);
+})();
+</script>
+</body>
+</html>
