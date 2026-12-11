@@ -8,9 +8,14 @@
 # META   },
 # META   "dependencies": {
 # META     "lakehouse": {
+# META       "default_lakehouse": "8786ffe7-503f-4282-8685-df375abc2985",
 # META       "default_lakehouse_name": "Landing",
-# META       "default_lakehouse_workspace_id": "",
-# META       "known_lakehouses": []
+# META       "default_lakehouse_workspace_id": "259db391-ecbd-425e-bc19-93404ad77153",
+# META       "known_lakehouses": [
+# META         {
+# META           "id": "8786ffe7-503f-4282-8685-df375abc2985"
+# META         }
+# META       ]
 # META     }
 # META   }
 # META }
