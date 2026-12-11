@@ -39,7 +39,8 @@ print(f"Starting {PIPELINE_NAME} ({SOURCE_SYSTEM})")
 spark.conf.set("spark.databricks.delta.optimizeWrite.enabled", "true")
 spark.conf.set("spark.databricks.delta.autoCompact.enabled", "true")
 
-BRONZE_FQN = f"`{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`.`{BRONZE_TABLE}`"
+# Landing must be this notebook's default lakehouse. spark_catalog accepts only the schema name.
+BRONZE_FQN = f"`{BRONZE_SCHEMA}`.`{BRONZE_TABLE}`"
 
 # METADATA ********************
 
@@ -89,7 +90,7 @@ df = (
 # CELL ********************
 
 # Cell 3 — Write bronze (overwrite for sample; use MERGE/append for production sources)
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`")
+spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{BRONZE_SCHEMA}`")
 
 (
     df.write.format("delta")
