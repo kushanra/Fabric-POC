@@ -8,9 +8,14 @@
 # META   },
 # META   "dependencies": {
 # META     "lakehouse": {
+# META       "default_lakehouse": "8786ffe7-503f-4282-8685-df375abc2985",
 # META       "default_lakehouse_name": "Landing",
-# META       "default_lakehouse_workspace_id": "",
-# META       "known_lakehouses": []
+# META       "default_lakehouse_workspace_id": "259db391-ecbd-425e-bc19-93404ad77153",
+# META       "known_lakehouses": [
+# META         {
+# META           "id": "8786ffe7-503f-4282-8685-df375abc2985"
+# META         }
+# META       ]
 # META     }
 # META   }
 # META }
@@ -39,7 +44,8 @@ print(f"Starting {PIPELINE_NAME} ({SOURCE_SYSTEM})")
 spark.conf.set("spark.databricks.delta.optimizeWrite.enabled", "true")
 spark.conf.set("spark.databricks.delta.autoCompact.enabled", "true")
 
-BRONZE_FQN = f"`{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`.`{BRONZE_TABLE}`"
+# Landing is the default lakehouse. Fabric Spark does not allow CREATE SCHEMA.
+BRONZE_TABLE_PATH = f"Tables/{BRONZE_TABLE}"
 
 # METADATA ********************
 
@@ -89,16 +95,14 @@ df = (
 # CELL ********************
 
 # Cell 3 — Write bronze (overwrite for sample; use MERGE/append for production sources)
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{LANDING_LAKEHOUSE}`.`{BRONZE_SCHEMA}`")
-
 (
     df.write.format("delta")
     .mode("overwrite")
     .option("overwriteSchema", "true")
-    .saveAsTable(BRONZE_FQN)
+    .save(BRONZE_TABLE_PATH)
 )
 
-print(f"Wrote {df.count()} rows to {BRONZE_FQN}")
+print(f"Wrote {df.count()} rows to {LANDING_LAKEHOUSE}/{BRONZE_TABLE_PATH}")
 
 # METADATA ********************
 
