@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Create, update, or delete the isolated Fabric workspace for one feature branch.
+# Create, update, or delete the isolated Fabric workspaces for one feature branch.
+# feature/<initials>-<issueKey>-<slug> creates data-stores, ingestion, and orchestration.
+# feature/reporting/<initials>-<issueKey>-<slug> creates reporting only.
 # Shared dev-*, tst-*, and prd-* workspaces are never modified.
 set -euo pipefail
 
@@ -27,24 +29,21 @@ if [ -z "$BRANCH_NAME" ]; then
   exit 1
 fi
 
-if [[ ! "$BRANCH_NAME" =~ ^feature/(ingestion|data-stores|orchestration|reporting)/([A-Za-z0-9]+)-([A-Za-z][A-Za-z0-9]*-[0-9]+)-([A-Za-z0-9_]+)$ ]]; then
-  echo "Branch '${BRANCH_NAME}' does not match feature/<workspace>/<initials>-<issueKey>-<slug>." >&2
-  echo "Workspace must be ingestion, data-stores, orchestration, or reporting." >&2
+if [[ "$BRANCH_NAME" =~ ^feature/reporting/([A-Za-z0-9]+)-([A-Za-z][A-Za-z0-9]*-[0-9]+)-([A-Za-z0-9_]+)$ ]]; then
+  ISSUE_KEY="${BASH_REMATCH[2]}"
+  mapfile -t LAYERS < <(jq -r '.reporting_branch_layers[]?' automation/resources/environments/feature.json)
+elif [[ "$BRANCH_NAME" =~ ^feature/([A-Za-z0-9]+)-([A-Za-z][A-Za-z0-9]*-[0-9]+)-([A-Za-z0-9_]+)$ ]]; then
+  ISSUE_KEY="${BASH_REMATCH[2]}"
+  mapfile -t LAYERS < <(jq -r '.branch_layers[]?' automation/resources/environments/feature.json)
+else
+  echo "Branch '${BRANCH_NAME}' does not match feature/<initials>-<issueKey>-<slug> or feature/reporting/<initials>-<issueKey>-<slug>." >&2
   exit 1
 fi
 
-FOLDER="${BASH_REMATCH[1]}"
-ISSUE_KEY="${BASH_REMATCH[3]}"
-DISPLAY_NAME="branch-${FOLDER}-${ISSUE_KEY}"
-DIRECTORY="solution/${FOLDER}"
-
-case "$DISPLAY_NAME" in
-  branch-ingestion-*|branch-data-stores-*|branch-orchestration-*|branch-reporting-*) ;;
-  *)
-    echo "Refusing to touch workspace '${DISPLAY_NAME}'." >&2
-    exit 1
-    ;;
-esac
+if [ "${#LAYERS[@]}" -eq 0 ]; then
+  echo "No feature layers configured for ${BRANCH_NAME}." >&2
+  exit 1
+fi
 
 token_response="$(curl -sS -X POST \
   "https://login.microsoftonline.com/${FABRIC_TENANT_ID}/oauth2/v2.0/token" \
@@ -128,11 +127,30 @@ fabric_post() {
   return 1
 }
 
-if [ "$MODE" = "delete" ]; then
+prepare_layer() {
+  local layer="$1"
+  DISPLAY_NAME="branch-${layer}-${ISSUE_KEY}"
+  DIRECTORY="$(jq -r --arg layer "$layer" '.layers[$layer].git_directoryName // empty' automation/resources/environments/feature.json)"
+  case "$DISPLAY_NAME" in
+    branch-ingestion-*|branch-data-stores-*|branch-orchestration-*|branch-reporting-*) ;;
+    *)
+      echo "Refusing to touch workspace '${DISPLAY_NAME}'." >&2
+      exit 1
+      ;;
+  esac
+  if [ -z "$DIRECTORY" ]; then
+    echo "feature.json has no git directory for layer ${layer}." >&2
+    exit 1
+  fi
+}
+
+delete_layer() {
+  prepare_layer "$1"
   if ! WORKSPACE_ID="$(find_workspace_id)"; then
     echo "No workspace named ${DISPLAY_NAME}. Nothing to delete."
-    exit 0
+    return 0
   fi
+  local http_code
   http_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
     -X DELETE "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}" \
     -H "${auth_header[0]}")"
@@ -142,6 +160,104 @@ if [ "$MODE" = "delete" ]; then
     exit 1
   fi
   echo "Deleted ${DISPLAY_NAME} (${WORKSPACE_ID})."
+}
+
+sync_layer() {
+  prepare_layer "$1"
+  if ! WORKSPACE_ID="$(find_workspace_id)"; then
+    fabric_post "https://api.fabric.microsoft.com/v1/workspaces" \
+      "$(jq -nc --arg name "$DISPLAY_NAME" '{displayName:$name}')"
+    WORKSPACE_ID="$(find_workspace_id)"
+    if [ -z "${WORKSPACE_ID:-}" ]; then
+      echo "Created the workspace call but could not find ${DISPLAY_NAME}." >&2
+      exit 1
+    fi
+    echo "Created ${DISPLAY_NAME} (${WORKSPACE_ID})."
+  else
+    echo "Reusing ${DISPLAY_NAME} (${WORKSPACE_ID})."
+  fi
+
+  local admin_id admin_type role_code assign_code status_code connect_body workspace_head
+  admin_id="$(jq -r '.generic.permissions.Admin[0].id // empty' automation/resources/environments/feature.json)"
+  admin_type="$(jq -r '.generic.permissions.Admin[0].type // "User"' automation/resources/environments/feature.json)"
+  if [ -n "$admin_id" ]; then
+    role_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
+      -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/roleAssignments" \
+      -H "${auth_header[0]}" \
+      -H "Content-Type: application/json" \
+      -d "$(jq -nc --arg id "$admin_id" --arg type "$admin_type" '{principal:{id:$id,type:$type},role:"Admin"}')")"
+    if [ "$role_code" -ge 300 ] && [ "$role_code" != "409" ]; then
+      echo "Admin role assignment returned HTTP ${role_code}." >&2
+      cat /tmp/fabric-body.json >&2
+      exit 1
+    fi
+  fi
+
+  assign_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
+    -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/assignToCapacity" \
+    -H "${auth_header[0]}" \
+    -H "Content-Type: application/json" \
+    -d "$(jq -nc --arg id "$CAPACITY_ID" '{capacityId:$id}')")"
+  if [ "$assign_code" -ge 300 ] && [ "$assign_code" != "409" ]; then
+    echo "Capacity assignment returned HTTP ${assign_code}. Continuing if the workspace already has a capacity." >&2
+    cat /tmp/fabric-body.json >&2
+  fi
+
+  status_code="$(curl -sS -o /tmp/fabric-git-status.json -w "%{http_code}" \
+    -H "${auth_header[0]}" \
+    "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/status")"
+
+  if [ "$status_code" != "200" ]; then
+    connect_body="$(jq -nc \
+      --arg owner "$GIT_OWNER" \
+      --arg repo "$GIT_REPO" \
+      --arg branch "$BRANCH_NAME" \
+      --arg directory "$DIRECTORY" \
+      --arg connection "$FABRIC_GIT_CONNECTION_ID" \
+      '{
+        gitProviderDetails: {
+          gitProviderType: "GitHub",
+          ownerName: $owner,
+          repositoryName: $repo,
+          branchName: $branch,
+          directoryName: $directory
+        },
+        myGitCredentials: {
+          source: "ConfiguredConnection",
+          connectionId: $connection
+        }
+      }')"
+    fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/connect" "$connect_body"
+    fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/initializeConnection" \
+      '{"initializationStrategy":"PreferRemote"}'
+    echo "Connected ${DISPLAY_NAME} to ${GIT_OWNER}/${GIT_REPO}@${BRANCH_NAME} (${DIRECTORY})."
+    return 0
+  fi
+
+  workspace_head="$(jq -r '.workspaceHead // empty' /tmp/fabric-git-status.json)"
+  if [ -z "$workspace_head" ]; then
+    echo "Git status for ${DISPLAY_NAME} did not include workspaceHead." >&2
+    cat /tmp/fabric-git-status.json >&2
+    exit 1
+  fi
+
+  fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/updateFromGit" \
+    "$(jq -nc --arg head "$workspace_head" --arg remote "$GIT_SHA" '{
+      workspaceHead: $head,
+      remoteCommitHash: $remote,
+      conflictResolution: {
+        conflictResolutionType: "Workspace",
+        conflictResolutionPolicy: "PreferRemote"
+      },
+      options: { allowOverrideItems: true }
+    }')"
+  echo "Updated ${DISPLAY_NAME} from ${GIT_SHA}."
+}
+
+if [ "$MODE" = "delete" ]; then
+  for layer in "${LAYERS[@]}"; do
+    delete_layer "$layer"
+  done
   exit 0
 fi
 
@@ -155,90 +271,6 @@ if [ -z "$GIT_SHA" ] || [ -z "$GIT_OWNER" ] || [ -z "$GIT_REPO" ]; then
   exit 1
 fi
 
-if ! WORKSPACE_ID="$(find_workspace_id)"; then
-  fabric_post "https://api.fabric.microsoft.com/v1/workspaces" \
-    "$(jq -nc --arg name "$DISPLAY_NAME" '{displayName:$name}')"
-  WORKSPACE_ID="$(find_workspace_id)"
-  if [ -z "${WORKSPACE_ID:-}" ]; then
-    echo "Created the workspace call but could not find ${DISPLAY_NAME}." >&2
-    exit 1
-  fi
-  echo "Created ${DISPLAY_NAME} (${WORKSPACE_ID})."
-else
-  echo "Reusing ${DISPLAY_NAME} (${WORKSPACE_ID})."
-fi
-
-ADMIN_ID="$(jq -r '.generic.permissions.Admin[0].id // empty' automation/resources/environments/feature.json)"
-ADMIN_TYPE="$(jq -r '.generic.permissions.Admin[0].type // "User"' automation/resources/environments/feature.json)"
-if [ -n "$ADMIN_ID" ]; then
-  role_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
-    -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/roleAssignments" \
-    -H "${auth_header[0]}" \
-    -H "Content-Type: application/json" \
-    -d "$(jq -nc --arg id "$ADMIN_ID" --arg type "$ADMIN_TYPE" '{principal:{id:$id,type:$type},role:"Admin"}')")"
-  if [ "$role_code" -ge 300 ] && [ "$role_code" != "409" ]; then
-    echo "Admin role assignment returned HTTP ${role_code}." >&2
-    cat /tmp/fabric-body.json >&2
-    exit 1
-  fi
-fi
-
-assign_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
-  -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/assignToCapacity" \
-  -H "${auth_header[0]}" \
-  -H "Content-Type: application/json" \
-  -d "$(jq -nc --arg id "$CAPACITY_ID" '{capacityId:$id}')")"
-if [ "$assign_code" -ge 300 ] && [ "$assign_code" != "409" ]; then
-  echo "Capacity assignment returned HTTP ${assign_code}. Continuing if the workspace already has a capacity." >&2
-  cat /tmp/fabric-body.json >&2
-fi
-
-status_code="$(curl -sS -o /tmp/fabric-git-status.json -w "%{http_code}" \
-  -H "${auth_header[0]}" \
-  "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/status")"
-
-if [ "$status_code" != "200" ]; then
-  connect_body="$(jq -nc \
-    --arg owner "$GIT_OWNER" \
-    --arg repo "$GIT_REPO" \
-    --arg branch "$BRANCH_NAME" \
-    --arg directory "$DIRECTORY" \
-    --arg connection "$FABRIC_GIT_CONNECTION_ID" \
-    '{
-      gitProviderDetails: {
-        gitProviderType: "GitHub",
-        ownerName: $owner,
-        repositoryName: $repo,
-        branchName: $branch,
-        directoryName: $directory
-      },
-      myGitCredentials: {
-        source: "ConfiguredConnection",
-        connectionId: $connection
-      }
-    }')"
-  fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/connect" "$connect_body"
-  fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/initializeConnection" \
-    '{"initializationStrategy":"PreferRemote"}'
-  echo "Connected ${DISPLAY_NAME} to ${GIT_OWNER}/${GIT_REPO}@${BRANCH_NAME} (${DIRECTORY})."
-  exit 0
-fi
-
-workspace_head="$(jq -r '.workspaceHead // empty' /tmp/fabric-git-status.json)"
-if [ -z "$workspace_head" ]; then
-  echo "Git status for ${DISPLAY_NAME} did not include workspaceHead." >&2
-  cat /tmp/fabric-git-status.json >&2
-  exit 1
-fi
-
-fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/updateFromGit" \
-  "$(jq -nc --arg head "$workspace_head" --arg remote "$GIT_SHA" '{
-    workspaceHead: $head,
-    remoteCommitHash: $remote,
-    conflictResolution: {
-      conflictResolutionType: "Workspace",
-      conflictResolutionPolicy: "PreferRemote"
-    },
-    options: { allowOverrideItems: true }
-  }')"
-echo "Updated ${DISPLAY_NAME} from ${GIT_SHA}."
+for layer in "${LAYERS[@]}"; do
+  sync_layer "$layer"
+done

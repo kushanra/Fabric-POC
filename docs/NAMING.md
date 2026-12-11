@@ -28,11 +28,11 @@ Do not add a separate prepare, model, or core workspace. A new source is a new n
 Feature work uses a short-lived workspace, not `dev-*`:
 
 ```text
-feature/<workspace>/<initials>-<issueKey>-<slug>
-branch-<workspace>-<issueKey>
+feature/<initials>-<issueKey>-<slug>
+feature/reporting/<initials>-<issueKey>-<slug>
 ```
 
-Example: branch `feature/ingestion/kr-DEMO-1-sample_orders` creates workspace `branch-ingestion-DEMO-1`. That workspace is deleted when the pull request is merged.
+Example: branch `feature/kr-DEMO-1-sample_orders` creates `branch-data-stores-DEMO-1`, `branch-ingestion-DEMO-1`, and `branch-orchestration-DEMO-1`. Branch `feature/reporting/kr-DEMO-1-sample_orders` creates `branch-reporting-DEMO-1`. Those workspaces are deleted when the pull request is merged.
 
 ## Lakehouses (`data-stores`)
 

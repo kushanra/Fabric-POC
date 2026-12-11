@@ -53,32 +53,31 @@ docs/            # naming, setup, lineage
 
 ## Feature branch demo
 
-This is the fabric-ops path. A feature branch gets its own Fabric workspace. Merging the pull request deletes that workspace. It does not update `dev`, `tst`, or `prd`.
+This is the fabric-ops path. A feature branch gets its own Fabric workspaces. Merging the pull request deletes those workspaces. It does not update `dev`, `tst`, or `prd`.
 
-Both feature workflows must be on `main` before the demo. They share `.github/scripts/fabric-branch-workspace.sh`. Besides the service principal secrets, they need `FABRIC_CAPACITY_ID` and `FABRIC_GIT_CONNECTION_ID` (the Fabric connection that can read this GitHub repo).
+Both feature workflows must be on `main` before the demo. They share `.github/scripts/fabric-branch-workspace.sh`. Besides the service principal secrets, they need `FABRIC_GIT_CONNECTION_ID` (the Fabric connection that can read this GitHub repo). The capacity id is `capacity_id` in `automation/resources/environments/feature.json`.
 
-Branch shape:
+Branch shapes:
 
 ```text
-feature/<workspace>/<initials>-<issueKey>-<slug>
+feature/<initials>-<issueKey>-<slug>
+feature/reporting/<initials>-<issueKey>-<slug>
 ```
 
-`<workspace>` is `ingestion`, `data-stores`, `orchestration`, or `reporting`.
+Example: `feature/kr-DEMO-1-sample_orders` creates `branch-data-stores-DEMO-1`, `branch-ingestion-DEMO-1`, and `branch-orchestration-DEMO-1`. Each is connected to that layer's `solution/` directory on the same branch. `feature/reporting/kr-DEMO-1-sample_orders` creates only `branch-reporting-DEMO-1`. A later push to the same branch updates those workspaces from Git.
 
-Example: `feature/ingestion/kr-DEMO-1-sample_orders` creates `branch-ingestion-DEMO-1` and connects it to `solution/ingestion` on that branch. A later push to the same branch updates the workspace from Git.
-
-Approve the pull request, then merge it into `main`. `fabric-feature-cleanup.yml` deletes `branch-*` when the branch is `feature/<workspace>/...`. Closing the pull request without merging does not delete it. The merge does not update `dev-*`, `tst-*`, or `prd-*`.
+Approve the pull request, then merge it into `main`. `fabric-feature-cleanup.yml` deletes the `branch-*` workspaces for that feature. Closing the pull request without merging does not delete them. The merge does not update `dev-*`, `tst-*`, or `prd-*`.
 
 Test is the `tst` environment (`tst-ingestion`, `tst-data-stores`, `tst-orchestration`, `tst-reporting`). Run `solution-release-single.yml` (default target `tst`), or push `releases/release*` so `solution-release-multistage.yml` publishes to `tst` and then `prd`. Those workspaces must already exist (`solution-setup.yml`).
 
 ## GitHub Actions
 
-Setup, cleanup, and release use `FABRIC_TENANT_ID`, `FABRIC_CLIENT_ID`, and `FABRIC_CLIENT_SECRET`. Setup also uses the secret `GIT_PAT` when it creates the GitHub connection. The feature workflows also use `FABRIC_CAPACITY_ID` and `FABRIC_GIT_CONNECTION_ID`.
+Setup, cleanup, and release use `FABRIC_TENANT_ID`, `FABRIC_CLIENT_ID`, and `FABRIC_CLIENT_SECRET`. Setup also uses the secret `GIT_PAT` when it creates the GitHub connection. The feature workflows also use `FABRIC_GIT_CONNECTION_ID`.
 
 | Workflow | When it runs |
 |----------|----------------|
-| `fabric-feature-branch.yml` | Push to `feature/<workspace>/...` |
-| `fabric-feature-cleanup.yml` | Pull request merged into `main`. Deletes `branch-*` |
+| `fabric-feature-branch.yml` | Push to `feature/<initials>-<issueKey>-<slug>` or `feature/reporting/...` |
+| `fabric-feature-cleanup.yml` | Pull request merged into `main`. Deletes the feature `branch-*` workspaces |
 | `solution-setup.yml` | Manual |
 | `solution-cleanup.yml` | Manual. Deletes the `dev` / `tst` / `prd` workspaces you list |
 | `solution-release-single.yml` | Manual. Default target `tst` |

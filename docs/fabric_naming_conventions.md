@@ -134,7 +134,7 @@ Concrete names for this POC are listed in [`NAMING.md`](NAMING.md).
 
 Each workspace connects to its own directory under `solution/`. `main` is the dev branch. `fabric-cicd` promotes items to `tst` and `prd`; those environments are not separate Git branches.
 
-A feature branch `feature/<workspace>/<initials>-<issueKey>-<slug>` gets its own workspace `branch-<workspace>-<issueKey>`. GitHub Actions creates it on push and deletes it when the pull request is merged. It never deletes `dev-*`, `tst-*`, or `prd-*`.
+A feature branch `feature/<initials>-<issueKey>-<slug>` gets `branch-data-stores-<issueKey>`, `branch-ingestion-<issueKey>`, and `branch-orchestration-<issueKey>`. A branch `feature/reporting/<initials>-<issueKey>-<slug>` gets `branch-reporting-<issueKey>` only. GitHub Actions creates them on push and deletes them when the pull request is merged. It never deletes `dev-*`, `tst-*`, or `prd-*`.
 
 ---
 

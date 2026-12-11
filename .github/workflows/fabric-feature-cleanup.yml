@@ -13,12 +13,7 @@ jobs:
   delete-branch-workspace:
     if: >
       github.event.pull_request.merged == true &&
-      (
-        startsWith(github.event.pull_request.head.ref, 'feature/ingestion/') ||
-        startsWith(github.event.pull_request.head.ref, 'feature/data-stores/') ||
-        startsWith(github.event.pull_request.head.ref, 'feature/orchestration/') ||
-        startsWith(github.event.pull_request.head.ref, 'feature/reporting/')
-      )
+      startsWith(github.event.pull_request.head.ref, 'feature/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

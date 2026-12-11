@@ -3,9 +3,7 @@ name: Fabric feature branch
 on:
   push:
     branches:
-      - "feature/ingestion/**"
-      - "feature/data-stores/**"
-      - "feature/orchestration/**"
+      - "feature/**"
       - "feature/reporting/**"
 
 permissions:
