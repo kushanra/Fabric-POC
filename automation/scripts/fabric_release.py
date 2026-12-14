@@ -95,6 +95,38 @@ def write_summary():
             handle.write("\n".join(summary_lines) + "\n")
 
 
+def rewrite_cross_workspace_activities(repo_path: str, item_targets: dict) -> int:
+    """Set notebook and pipeline activity ids to the target environment item of the same name."""
+    if not repo_path or not item_targets:
+        return 0
+    rewritten = 0
+    for pipeline_file in Path(repo_path).rglob("pipeline-content.json"):
+        with open(pipeline_file, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        changed = False
+        for activity in (payload.get("properties") or {}).get("activities") or []:
+            target = item_targets.get(activity.get("name"))
+            activity_type = activity.get("type")
+            if not target:
+                continue
+            if target["id_field"] == "notebookId" and activity_type != "TridentNotebook":
+                continue
+            if target["id_field"] == "pipelineId" and activity_type != "InvokePipeline":
+                continue
+            props = activity.setdefault("typeProperties", {})
+            if props.get(target["id_field"]) == target["guid"] and props.get("workspaceId") == target["workspace_id"]:
+                continue
+            props[target["id_field"]] = target["guid"]
+            props["workspaceId"] = target["workspace_id"]
+            changed = True
+            rewritten += 1
+        if changed:
+            with open(pipeline_file, "w", encoding="utf-8", newline="\n") as handle:
+                json.dump(payload, handle, indent=2)
+                handle.write("\n")
+    return rewritten
+
+
 def stop_release(message, problems=None):
     """Stop before anything is published."""
     misc.print_error(message, True)
@@ -308,9 +340,19 @@ if env_definition:
     remapped_new_items = []
     binding_problems = []
     restored_bindings = 0
+    # Cross-workspace notebook and pipeline activities are stored as the object ids of
+    # whichever workspace last committed them (often a feature workspace). Git update
+    # cannot rebind those. Point each activity at the item of the same name in this
+    # environment before the next layer is published.
+    item_targets = env_inventory.notebook_and_pipeline_targets(environment) if env_inventory else {}
 
     try:
         for layer, layer_definition in ordered_layers:
+            rewritten = rewrite_cross_workspace_activities(repo_path, item_targets)
+            if rewritten:
+                misc.print_info(
+                    f"Pointed {rewritten} pipeline activity reference(s) at {environment} items."
+                )
             workspace_name, workspace_id = get_workspace(layer)
             layer_items = selection.for_layer(layer)
 
@@ -376,6 +418,13 @@ if env_definition:
                     for item_name, item_details in items_of_type.items():
                         if not item_details.guid:
                             continue  # not deployed (selective release): nothing to map to
+                        id_field = {"Notebook": "notebookId", "DataPipeline": "pipelineId"}.get(item_type)
+                        if id_field:
+                            item_targets[item_name] = {
+                                "guid": item_details.guid,
+                                "workspace_id": workspace_id,
+                                "id_field": id_field,
+                            }
                         find_replace.append({
                             "find_value": item_details.logical_id,
                             "replace_value": {environment: item_details.guid}

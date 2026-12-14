@@ -68,6 +68,8 @@ Example: `feature/kr-DEMO-1-sample_orders` creates `branch-data-stores-DEMO-1`, 
 
 Approve the pull request, then merge it into `main`. `fabric-feature-cleanup.yml` deletes the `branch-*` workspaces for that feature. Closing the pull request without merging does not delete them. The merge does not update `dev-*`, `tst-*`, or `prd-*`.
 
+A pipeline committed from a feature workspace stores that workspace's notebook ids. Source control Update on `dev-orchestration` cannot rebind those ids to `dev-ingestion`. Run **Solution deploy dev** after the merge. It publishes `data-stores`, then `ingestion`, then `orchestration`, and points each notebook or pipeline activity at the dev item of the same name. The same rewrite runs for a `tst` or `prd` release.
+
 Test is the `tst` environment (`tst-ingestion`, `tst-data-stores`, `tst-orchestration`, `tst-reporting`). Run `solution-release-single.yml` (default target `tst`), or push `releases/release*` so `solution-release-multistage.yml` publishes to `tst` and then `prd`. Those workspaces must already exist (`solution-setup.yml`).
 
 ## GitHub Actions
@@ -80,6 +82,7 @@ Setup, cleanup, and release use `FABRIC_TENANT_ID`, `FABRIC_CLIENT_ID`, and `FAB
 | `fabric-feature-cleanup.yml` | Pull request merged into `main`. Deletes the feature `branch-*` workspaces |
 | `solution-setup.yml` | Manual |
 | `solution-cleanup.yml` | Manual. Deletes the `dev` / `tst` / `prd` workspaces you list |
+| `solution-deploy-dev.yml` | Manual. Publishes `main` into the `dev-*` workspaces and rebinds cross-workspace notebook and pipeline ids |
 | `solution-release-single.yml` | Manual. Default target `tst` |
 | `solution-release-multistage.yml` | Push to `releases/release*`, or manual. Releases `tst`, then `prd` |
 | `solution-release-octopus.yml` | Manual. Merges open `feature/*` pull requests and starts the single-stage release |

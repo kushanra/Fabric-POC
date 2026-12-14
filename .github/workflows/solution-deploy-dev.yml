@@ -1,0 +1,25 @@
+name: Solution deploy dev
+
+# Deploys main into the dev workspaces with the same release used for tst and prd.
+# Source control Update cannot rebind a notebook or pipeline that was committed
+# from a feature workspace. This release points each activity at the dev item
+# of the same name.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-solution.yml
+    secrets: inherit
+
+  release-dev:
+    needs: build
+    uses: ./.github/workflows/release-solution.yml
+    with:
+      environment: dev
+      unpublish_items: "false"
+    secrets: inherit

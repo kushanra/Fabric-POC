@@ -7,6 +7,11 @@ on:
         description: Target Fabric environment
         required: true
         type: string
+      unpublish_items:
+        description: Remove target items that are no longer in the repository
+        required: false
+        type: string
+        default: "true"
 
 jobs:
   release:
@@ -34,6 +39,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r automation/resources/requirements.txt
       - name: Run Fabric release
-        run: python -u automation/scripts/fabric_release.py --environment "$ENVIRONMENT" --repo_path "$GITHUB_WORKSPACE/solution"
+        run: python -u automation/scripts/fabric_release.py --environment "$ENVIRONMENT" --repo_path "$GITHUB_WORKSPACE/solution" --unpublish_items "$UNPUBLISH_ITEMS"
         env:
           ENVIRONMENT: ${{ inputs.environment }}
+          UNPUBLISH_ITEMS: ${{ inputs.unpublish_items }}

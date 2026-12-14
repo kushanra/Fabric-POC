@@ -299,6 +299,26 @@ class EnvironmentInventory:
     def has_item(self, environment: str, layer: str, unique_name: str) -> bool:
         return self.item_id(environment, layer, unique_name) is not None
 
+    def notebook_and_pipeline_targets(self, environment: str) -> dict[str, dict[str, str]]:
+        """display name -> {guid, workspace_id, id_field} for notebooks and pipelines already in the target."""
+        targets: dict[str, dict[str, str]] = {}
+        env = self._environments.get(environment) or {}
+        id_field = {"Notebook": "notebookId", "DataPipeline": "pipelineId"}
+        for layer in env.get("layers", []):
+            workspace_id = layer.get("workspace_id")
+            for item in layer.get("items", []):
+                item_type = item.get("type")
+                if item_type not in id_field or not item.get("id") or not item.get("unique_name"):
+                    continue
+                suffix = f".{item_type}"
+                name = item["unique_name"][: -len(suffix)] if item["unique_name"].endswith(suffix) else item["unique_name"]
+                targets[name] = {
+                    "guid": item["id"],
+                    "workspace_id": workspace_id,
+                    "id_field": id_field[item_type],
+                }
+        return targets
+
     def source_index(self) -> dict[str, tuple[str, str]]:
         """dev item GUID -> (layer, unique_name). Cross-workspace references use dev GUIDs."""
         index: dict[str, tuple[str, str]] = {}
