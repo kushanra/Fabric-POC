@@ -299,6 +299,20 @@ class EnvironmentInventory:
     def has_item(self, environment: str, layer: str, unique_name: str) -> bool:
         return self.item_id(environment, layer, unique_name) is not None
 
+    def lakehouse_targets(self, environment: str) -> dict[str, dict[str, str]]:
+        """Lakehouse display name -> {guid, workspace_id} in the target environment."""
+        targets: dict[str, dict[str, str]] = {}
+        env = self._environments.get(environment) or {}
+        for layer in env.get("layers", []):
+            workspace_id = layer.get("workspace_id")
+            for item in layer.get("items", []):
+                if item.get("type") != "Lakehouse" or not item.get("id") or not item.get("unique_name"):
+                    continue
+                suffix = ".Lakehouse"
+                name = item["unique_name"][: -len(suffix)] if item["unique_name"].endswith(suffix) else item["unique_name"]
+                targets[name] = {"guid": item["id"], "workspace_id": workspace_id}
+        return targets
+
     def notebook_and_pipeline_targets(self, environment: str) -> dict[str, dict[str, str]]:
         """display name -> {guid, workspace_id, id_field} for notebooks and pipelines already in the target."""
         targets: dict[str, dict[str, str]] = {}

@@ -95,6 +95,48 @@ def write_summary():
             handle.write("\n".join(summary_lines) + "\n")
 
 
+def rewrite_notebook_lakehouses(repo_path: str, lakehouses: dict) -> int:
+    """Point a notebook's default lakehouse at the target environment lakehouse of the same name."""
+    if not repo_path or not lakehouses:
+        return 0
+    rewritten = 0
+    for notebook_file in Path(repo_path).rglob("notebook-content.py"):
+        text = notebook_file.read_text(encoding="utf-8")
+        marker = "# META "
+        lines = text.splitlines()
+        start = next((i for i, line in enumerate(lines) if line.startswith(marker + "{")), None)
+        if start is None:
+            continue
+        end = next((i for i in range(start, len(lines)) if lines[i].startswith(marker + "}")), None)
+        if end is None:
+            continue
+        payload = json.loads("\n".join(line[len(marker):] for line in lines[start:end + 1]))
+        lakehouse = ((payload.get("dependencies") or {}).get("lakehouse") or {})
+        target = lakehouses.get(lakehouse.get("default_lakehouse_name"))
+        if not target:
+            continue
+        if (
+            lakehouse.get("default_lakehouse") == target["guid"]
+            and lakehouse.get("default_lakehouse_workspace_id") == target["workspace_id"]
+        ):
+            continue
+        old_id = lakehouse.get("default_lakehouse")
+        lakehouse["default_lakehouse"] = target["guid"]
+        lakehouse["default_lakehouse_workspace_id"] = target["workspace_id"]
+        known = lakehouse.get("known_lakehouses") or []
+        if not known:
+            lakehouse["known_lakehouses"] = [{"id": target["guid"]}]
+        else:
+            for entry in known:
+                if not old_id or entry.get("id") == old_id:
+                    entry["id"] = target["guid"]
+        rendered = json.dumps(payload, indent=2).splitlines()
+        lines[start:end + 1] = [marker + line for line in rendered]
+        notebook_file.write_text("\n".join(lines) + ("\n" if text.endswith("\n") else ""), encoding="utf-8")
+        rewritten += 1
+    return rewritten
+
+
 def rewrite_cross_workspace_activities(repo_path: str, item_targets: dict) -> int:
     """Set notebook and pipeline activity ids to the target environment item of the same name."""
     if not repo_path or not item_targets:
@@ -345,6 +387,7 @@ if env_definition:
     # cannot rebind those. Point each activity at the item of the same name in this
     # environment before the next layer is published.
     item_targets = env_inventory.notebook_and_pipeline_targets(environment) if env_inventory else {}
+    lakehouse_targets = env_inventory.lakehouse_targets(environment) if env_inventory else {}
 
     try:
         for layer, layer_definition in ordered_layers:
@@ -352,6 +395,11 @@ if env_definition:
             if rewritten:
                 misc.print_info(
                     f"Pointed {rewritten} pipeline activity reference(s) at {environment} items."
+                )
+            rebound = rewrite_notebook_lakehouses(repo_path, lakehouse_targets)
+            if rebound:
+                misc.print_info(
+                    f"Pointed {rebound} notebook lakehouse binding(s) at {environment} lakehouses."
                 )
             workspace_name, workspace_id = get_workspace(layer)
             layer_items = selection.for_layer(layer)

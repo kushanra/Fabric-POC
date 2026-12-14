@@ -68,7 +68,7 @@ Example: `feature/kr-DEMO-1-sample_orders` creates `branch-data-stores-DEMO-1`, 
 
 Approve the pull request, then merge it into `main`. `fabric-feature-cleanup.yml` deletes the `branch-*` workspaces for that feature. Closing the pull request without merging does not delete them. The merge does not update `dev-*`, `tst-*`, or `prd-*`.
 
-A pipeline committed from a feature workspace stores that workspace's notebook ids. Source control Update on `dev-orchestration` cannot rebind those ids to `dev-ingestion`. Run **Solution deploy dev** after the merge. It publishes `data-stores`, then `ingestion`, then `orchestration`, and points each notebook or pipeline activity at the dev item of the same name. The same rewrite runs for a `tst` or `prd` release.
+A pipeline committed from a feature workspace stores that workspace's notebook ids. A lakehouse attached by hand is stored the same way: the notebook keeps the feature data-stores lakehouse id. Source control Update on `dev-orchestration` or `dev-ingestion` cannot rebind those ids. Run **Solution deploy dev** after the merge. It publishes `data-stores`, then `ingestion`, then `orchestration`, points each notebook or pipeline activity at the dev item of the same name, and points a notebook's default lakehouse at the dev lakehouse of the same name (`Landing`, `Base`, or `Curated` in `dev-data-stores`). The same rewrite runs for a `tst` or `prd` release.
 
 Test is the `tst` environment (`tst-ingestion`, `tst-data-stores`, `tst-orchestration`, `tst-reporting`). Run `solution-release-single.yml` (default target `tst`), or push `releases/release*` so `solution-release-multistage.yml` publishes to `tst` and then `prd`. Those workspaces must already exist (`solution-setup.yml`).
 
