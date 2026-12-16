@@ -60,7 +60,6 @@ if [ -z "$TOKEN" ]; then
 fi
 
 auth_header=("Authorization: Bearer ${TOKEN}")
-SP_OID="$(caller_oid)"
 
 caller_oid() {
   local payload pad
@@ -71,6 +70,8 @@ caller_oid() {
   fi
   printf '%s' "$payload" | base64 -d 2>/dev/null | jq -r '.oid // empty'
 }
+
+SP_OID="$(caller_oid)"
 
 find_workspace_id() {
   local url="https://api.fabric.microsoft.com/v1/workspaces"
