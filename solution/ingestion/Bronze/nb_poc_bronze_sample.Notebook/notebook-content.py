@@ -8,18 +8,17 @@
 # META   },
 # META   "dependencies": {
 # META     "lakehouse": {
-# META       "default_lakehouse": "a88feec8-65a6-4183-8986-a0c5777e3f2e",
+# META       "default_lakehouse": "bcb70eb4-6367-4033-8ccb-52d7544a00d9",
 # META       "default_lakehouse_name": "Landing",
-# META       "default_lakehouse_workspace_id": "aaa91756-43bf-4259-88e3-b68c91b8ff8e",
+# META       "default_lakehouse_workspace_id": "f9a9b41c-5aa7-4f83-bc84-9b1ea1913f5c",
 # META       "known_lakehouses": [
 # META         {
-# META           "id": "a88feec8-65a6-4183-8986-a0c5777e3f2e"
+# META           "id": "bcb70eb4-6367-4033-8ccb-52d7544a00d9"
 # META         }
 # META       ]
 # META     }
 # META   }
 # META }
-
 
 # CELL ********************
 

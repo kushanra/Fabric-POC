@@ -292,10 +292,22 @@ sync_layer() {
     fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/initializeConnection" \
       '{"initializationStrategy":"PreferRemote"}'
     echo "Connected ${DISPLAY_NAME} to ${GIT_OWNER}/${GIT_REPO}@${BRANCH_NAME} (${DIRECTORY})."
-    return 0
+    status_code="$(curl -sS -o /tmp/fabric-git-status.json -w "%{http_code}" \
+      -H "${auth_header[0]}" \
+      "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/status")"
+    if [ "$status_code" != "200" ]; then
+      echo "Git status for ${DISPLAY_NAME} failed with HTTP ${status_code} after connect." >&2
+      cat /tmp/fabric-git-status.json >&2
+      exit 1
+    fi
   fi
 
   workspace_head="$(jq -r '.workspaceHead // empty' /tmp/fabric-git-status.json)"
+  remote_changes="$(jq '[.changes[]? | select(.remoteChange != null and .remoteChange != "None")] | length' /tmp/fabric-git-status.json)"
+  if [ -n "$workspace_head" ] && [ "$remote_changes" = "0" ]; then
+    echo "${DISPLAY_NAME} is already at ${workspace_head}."
+    return 0
+  fi
 
   fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/updateFromGit" \
     "$(jq -nc --arg head "$workspace_head" --arg remote "$GIT_SHA" '{
@@ -430,7 +442,19 @@ if has_layer ingestion; then
     exit 1
   fi
   data_stores_id="$(lookup_workspace_id "branch-data-stores-${ISSUE_KEY}")"
-  lakehouses="$(list_item_map "$data_stores_id" "Lakehouse")"
+  lakehouses="{}"
+  for _attempt in 1 2 3 4 5 6; do
+    lakehouses="$(list_item_map "$data_stores_id" "Lakehouse")"
+    if [ "$lakehouses" != "{}" ]; then
+      break
+    fi
+    echo "Waiting for lakehouses in branch-data-stores-${ISSUE_KEY}."
+    sleep 5
+  done
+  if [ "$lakehouses" = "{}" ]; then
+    echo "branch-data-stores-${ISSUE_KEY} has no lakehouses after the Git update, so notebooks cannot be bound." >&2
+    exit 1
+  fi
   python3 .github/scripts/rebind_feature_bindings.py notebooks \
     --workspace-id "$data_stores_id" \
     --items "$lakehouses" \
@@ -449,7 +473,19 @@ if has_layer orchestration; then
     exit 1
   fi
   ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
-  notebooks="$(list_item_map "$ingestion_id" "Notebook")"
+  notebooks="{}"
+  for _attempt in 1 2 3 4 5 6; do
+    notebooks="$(list_item_map "$ingestion_id" "Notebook")"
+    if [ "$notebooks" != "{}" ]; then
+      break
+    fi
+    echo "Waiting for notebooks in branch-ingestion-${ISSUE_KEY}."
+    sleep 5
+  done
+  if [ "$notebooks" = "{}" ]; then
+    echo "branch-ingestion-${ISSUE_KEY} has no notebooks after the Git update, so pipelines cannot be bound." >&2
+    exit 1
+  fi
   python3 .github/scripts/rebind_feature_bindings.py pipelines \
     --workspace-id "$ingestion_id" \
     --items "$notebooks" \
