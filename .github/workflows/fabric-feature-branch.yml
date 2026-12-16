@@ -6,8 +6,10 @@ on:
       - "feature/**"
       - "feature/reporting/**"
 
+# write: sync pushes commits that bind notebooks to the branch data-stores
+# workspace and pipelines to the branch ingestion workspace.
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   create-branch-workspace:

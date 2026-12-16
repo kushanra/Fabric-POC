@@ -3,6 +3,11 @@
 # feature/<initials>-<issueKey>-<slug> creates data-stores, ingestion, and orchestration.
 # feature/reporting/<initials>-<issueKey>-<slug> creates reporting only.
 # Shared dev-*, tst-*, and prd-* workspaces are never modified.
+# After the branch data-stores workspace exists, notebook lakehouse metadata is
+# rewritten to that workspace and pushed before ingestion syncs. After the
+# branch ingestion workspace exists, pipeline notebook activities are rewritten
+# to that workspace and pushed before orchestration syncs. The next feature
+# branch repeats this with its own item ids.
 set -euo pipefail
 
 MODE="${1:-}"
@@ -291,15 +296,10 @@ sync_layer() {
   fi
 
   workspace_head="$(jq -r '.workspaceHead // empty' /tmp/fabric-git-status.json)"
-  if [ -z "$workspace_head" ]; then
-    echo "Git status for ${DISPLAY_NAME} did not include workspaceHead." >&2
-    cat /tmp/fabric-git-status.json >&2
-    exit 1
-  fi
 
   fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/git/updateFromGit" \
     "$(jq -nc --arg head "$workspace_head" --arg remote "$GIT_SHA" '{
-      workspaceHead: $head,
+      workspaceHead: (if $head == "" then null else $head end),
       remoteCommitHash: $remote,
       conflictResolution: {
         conflictResolutionType: "Workspace",
@@ -308,6 +308,95 @@ sync_layer() {
       options: { allowOverrideItems: true }
     }')"
   echo "Updated ${DISPLAY_NAME} from ${GIT_SHA}."
+}
+
+lookup_workspace_id() {
+  local saved_name="$DISPLAY_NAME"
+  local quiet="${2:-}"
+  local id status
+  DISPLAY_NAME="$1"
+  set +e
+  if [ "$quiet" = "quiet" ]; then
+    id="$(find_workspace_id 2>/dev/null)"
+  else
+    id="$(find_workspace_id)"
+  fi
+  status=$?
+  set -e
+  DISPLAY_NAME="$saved_name"
+  if [ "$status" -ne 0 ]; then
+    return "$status"
+  fi
+  printf '%s\n' "$id"
+}
+
+has_layer() {
+  local want="$1"
+  local layer
+  for layer in "${LAYERS[@]}"; do
+    if [ "$layer" = "$want" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+list_item_map() {
+  local ws="$1"
+  local item_type="$2"
+  local url="https://api.fabric.microsoft.com/v1/workspaces/${ws}/items?type=${item_type}"
+  local items='[]'
+  while [ -n "$url" ]; do
+    local body code continuation
+    body="$(mktemp)"
+    code="$(curl -sS -o "$body" -w "%{http_code}" -H "${auth_header[0]}" "$url")"
+    if [ "$code" != "200" ]; then
+      echo "Listing ${item_type} items in ${ws} failed with HTTP ${code}." >&2
+      cat "$body" >&2
+      rm -f "$body"
+      return 1
+    fi
+    items="$(jq -s '.[0] + .[1].value' <(printf '%s' "$items") "$body")"
+    continuation="$(jq -r '.continuationToken // empty' "$body")"
+    rm -f "$body"
+    if [ -z "$continuation" ]; then
+      break
+    fi
+    url="https://api.fabric.microsoft.com/v1/workspaces/${ws}/items?type=${item_type}&continuationToken=$(jq -nr --arg c "$continuation" '$c|@uri')"
+  done
+  jq -c 'map({key: .displayName, value: .id}) | from_entries' <<<"$items"
+}
+
+commit_binding_changes() {
+  local message="$1"
+  if git diff --quiet -- solution/ingestion solution/orchestration; then
+    echo "Feature workspace bindings already match this branch."
+    return 0
+  fi
+  if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
+    echo "Bindings were rewritten. Commit and push them, then run sync again." >&2
+    exit 1
+  fi
+  git add -- solution/ingestion solution/orchestration
+  git -c user.name="github-actions[bot]" \
+    -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+    commit -m "$message"
+  git push origin "HEAD:${BRANCH_NAME}"
+  GIT_SHA="$(git rev-parse HEAD)"
+  echo "Pushed ${GIT_SHA}."
+}
+
+resync_synced_layers() {
+  local layer
+  for layer in "${LAYERS[@]}"; do
+    if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
+      continue
+    fi
+    sync_layer "$layer"
+  done
+  if has_layer ingestion; then
+    sync_layer ingestion
+  fi
 }
 
 if [ "$MODE" = "delete" ]; then
@@ -329,5 +418,46 @@ if [ -z "$GIT_SHA" ] || [ -z "$GIT_OWNER" ] || [ -z "$GIT_REPO" ]; then
 fi
 
 for layer in "${LAYERS[@]}"; do
+  if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
+    continue
+  fi
   sync_layer "$layer"
 done
+
+if has_layer ingestion; then
+  if ! has_layer data-stores; then
+    echo "branch-ingestion-${ISSUE_KEY} needs branch-data-stores-${ISSUE_KEY} so notebooks can bind to its lakehouses." >&2
+    exit 1
+  fi
+  data_stores_id="$(lookup_workspace_id "branch-data-stores-${ISSUE_KEY}")"
+  lakehouses="$(list_item_map "$data_stores_id" "Lakehouse")"
+  python3 .github/scripts/rebind_feature_bindings.py notebooks \
+    --workspace-id "$data_stores_id" \
+    --items "$lakehouses" \
+    --root solution/ingestion
+  sha_before_lakehouses="$GIT_SHA"
+  commit_binding_changes "Bind notebooks to branch-data-stores-${ISSUE_KEY}."
+  if [ "$GIT_SHA" != "$sha_before_lakehouses" ]; then
+    sync_layer data-stores
+  fi
+  sync_layer ingestion
+fi
+
+if has_layer orchestration; then
+  if ! has_layer ingestion; then
+    echo "branch-orchestration-${ISSUE_KEY} needs branch-ingestion-${ISSUE_KEY} so pipelines can bind to its notebooks." >&2
+    exit 1
+  fi
+  ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
+  notebooks="$(list_item_map "$ingestion_id" "Notebook")"
+  python3 .github/scripts/rebind_feature_bindings.py pipelines \
+    --workspace-id "$ingestion_id" \
+    --items "$notebooks" \
+    --root solution/orchestration
+  sha_before_pipelines="$GIT_SHA"
+  commit_binding_changes "Bind pipelines to branch-ingestion-${ISSUE_KEY}."
+  if [ "$GIT_SHA" != "$sha_before_pipelines" ]; then
+    resync_synced_layers
+  fi
+  sync_layer orchestration
+fi
