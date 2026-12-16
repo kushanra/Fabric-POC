@@ -3,11 +3,11 @@
 # feature/<initials>-<issueKey>-<slug> creates data-stores, ingestion, and orchestration.
 # feature/reporting/<initials>-<issueKey>-<slug> creates reporting only.
 # Shared dev-*, tst-*, and prd-* workspaces are never modified.
-# Notebook activities in orchestration pipelines are rewritten before the
-# orchestration workspace updates from Git. When the notebook exists in
-# dev-ingestion, Git keeps that id so the next feature branch can still sync.
-# The branch orchestration workspace is then pointed at the copy in this
-# branch's ingestion workspace.
+# After the branch data-stores workspace exists, notebook lakehouse metadata is
+# rewritten to that workspace and pushed before ingestion syncs. After the
+# branch ingestion workspace exists, pipeline notebook activities are rewritten
+# to that workspace and pushed before orchestration syncs. The next feature
+# branch repeats this with its own item ids.
 set -euo pipefail
 
 MODE="${1:-}"
@@ -367,131 +367,36 @@ list_item_map() {
   jq -c 'map({key: .displayName, value: .id}) | from_entries' <<<"$items"
 }
 
-# Git keeps a resolvable notebook id. Prefer dev-ingestion so a later feature
-# branch can update after this branch's workspaces are deleted. A notebook that
-# exists only in this branch keeps the branch ingestion id.
-rebind_pipeline_document() {
-  local mode="$1"
-  jq \
-    --arg mode "$mode" \
-    --arg branch_ws "$BRANCH_INGESTION_ID" \
-    --arg dev_ws "${DEV_INGESTION_ID:-}" \
-    --argjson branch_nbs "$BRANCH_NOTEBOOKS" \
-    --argjson dev_nbs "${DEV_NOTEBOOKS:-{}}" \
-    '
-    def bind:
-      if .type != "TridentNotebook" then .
-      elif $mode == "workspace" and ($branch_nbs[.name] != null) then
-        .typeProperties.notebookId = $branch_nbs[.name]
-        | .typeProperties.workspaceId = $branch_ws
-      elif $mode == "git" and ($dev_ws != "") and ($dev_nbs[.name] != null) then
-        .typeProperties.notebookId = $dev_nbs[.name]
-        | .typeProperties.workspaceId = $dev_ws
-      elif $mode == "git" and ($branch_nbs[.name] != null) then
-        .typeProperties.notebookId = $branch_nbs[.name]
-        | .typeProperties.workspaceId = $branch_ws
-      else . end;
-    .properties.activities |= map(bind)
-    '
-}
-
-load_notebook_maps() {
-  BRANCH_INGESTION_ID="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
-  BRANCH_NOTEBOOKS="$(list_item_map "$BRANCH_INGESTION_ID" "Notebook")"
-  DEV_INGESTION_ID=""
-  DEV_NOTEBOOKS="{}"
-  local dev_status
-  set +e
-  DEV_INGESTION_ID="$(lookup_workspace_id "dev-ingestion" quiet)"
-  dev_status=$?
-  set -e
-  if [ "$dev_status" -eq 2 ]; then
-    exit 1
-  fi
-  if [ -n "$DEV_INGESTION_ID" ]; then
-    DEV_NOTEBOOKS="$(list_item_map "$DEV_INGESTION_ID" "Notebook")"
-    echo "dev-ingestion notebooks are available for stable Git ids (${DEV_INGESTION_ID})."
-  else
-    echo "dev-ingestion is not visible. Git will store this branch's notebook ids."
-  fi
-}
-
-publish_pipeline_bindings() {
-  load_notebook_maps
-  local orch_dir changed=0 file before after
-  orch_dir="$(jq -r '.layers.orchestration.git_directoryName // empty' automation/resources/environments/feature.json)"
-  if [ -z "$orch_dir" ] || [ ! -d "$orch_dir" ]; then
-    echo "No orchestration directory to rebind." >&2
-    exit 1
-  fi
-  while IFS= read -r -d '' file; do
-    before="$(jq -S -c '.' "$file")"
-    after="$(rebind_pipeline_document git <"$file" | jq -S -c '.')"
-    if [ "$before" != "$after" ]; then
-      rebind_pipeline_document git <"$file" | jq --indent 2 '.' > "${file}.tmp"
-      mv "${file}.tmp" "$file"
-      echo "Rewrote ${file} so the orchestration workspace can update from Git."
-      changed=1
-    fi
-  done < <(find "$orch_dir" -name pipeline-content.json -print0)
-
-  if [ "$changed" -eq 0 ]; then
-    echo "Pipeline notebook ids in Git already resolve."
+commit_binding_changes() {
+  local message="$1"
+  if git diff --quiet -- solution/ingestion solution/orchestration; then
+    echo "Feature workspace bindings already match this branch."
     return 0
   fi
   if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
-    echo "Pipeline files were rewritten. Commit and push them, then run sync again." >&2
+    echo "Bindings were rewritten. Commit and push them, then run sync again." >&2
     exit 1
   fi
-  git add -- "$orch_dir"
+  git add -- solution/ingestion solution/orchestration
   git -c user.name="github-actions[bot]" \
     -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-    commit -m "Retarget pipeline notebooks so the feature workspace can update from Git."
+    commit -m "$message"
   git push origin "HEAD:${BRANCH_NAME}"
   GIT_SHA="$(git rev-parse HEAD)"
-  echo "Pushed notebook binding commit ${GIT_SHA}."
+  echo "Pushed ${GIT_SHA}."
 }
 
-patch_orchestration_pipelines() {
-  load_notebook_maps
-  local orch_id pipelines name item_id definition_url body code payload rewritten updated_body before after
-  orch_id="$(lookup_workspace_id "branch-orchestration-${ISSUE_KEY}")"
-  pipelines="$(list_item_map "$orch_id" "DataPipeline")"
-  while IFS=$'\t' read -r name item_id; do
-    [ -n "$item_id" ] || continue
-    definition_url="https://api.fabric.microsoft.com/v1/workspaces/${orch_id}/items/${item_id}"
-    body="$(mktemp)"
-    code="$(curl -sS -o "$body" -w "%{http_code}" \
-      -X POST "${definition_url}/getDefinition" \
-      -H "${auth_header[0]}" \
-      -H "Content-Type: application/json" \
-      -d '{}')"
-    if [ "$code" != "200" ]; then
-      echo "Reading ${name} failed with HTTP ${code}." >&2
-      cat "$body" >&2
-      rm -f "$body"
-      exit 1
-    fi
-    payload="$(jq -r '.definition.parts[] | select(.path == "pipeline-content.json") | .payload' "$body")"
-    if [ -z "$payload" ]; then
-      echo "${name} has no pipeline-content.json part." >&2
-      rm -f "$body"
-      exit 1
-    fi
-    printf '%s' "$payload" | base64 -d > /tmp/pipeline-binding.json
-    before="$(jq -S -c '.' /tmp/pipeline-binding.json)"
-    after="$(rebind_pipeline_document workspace < /tmp/pipeline-binding.json | jq -S -c '.')"
-    if [ "$before" = "$after" ]; then
-      rm -f "$body"
+resync_synced_layers() {
+  local layer
+  for layer in "${LAYERS[@]}"; do
+    if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
       continue
     fi
-    rebind_pipeline_document workspace < /tmp/pipeline-binding.json | jq --indent 2 '.' > /tmp/pipeline-binding-new.json
-    rewritten="$(base64 -w0 /tmp/pipeline-binding-new.json)"
-    updated_body="$(jq --arg payload "$rewritten" '{definition: .definition | .parts |= map(if .path == "pipeline-content.json" then .payload = $payload else . end)}' "$body")"
-    fabric_post "${definition_url}/updateDefinition" "$updated_body"
-    echo "Bound ${name} in branch-orchestration-${ISSUE_KEY} to branch-ingestion-${ISSUE_KEY}."
-    rm -f "$body"
-  done < <(jq -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$pipelines")
+    sync_layer "$layer"
+  done
+  if has_layer ingestion; then
+    sync_layer ingestion
+  fi
 }
 
 if [ "$MODE" = "delete" ]; then
@@ -513,27 +418,46 @@ if [ -z "$GIT_SHA" ] || [ -z "$GIT_OWNER" ] || [ -z "$GIT_REPO" ]; then
 fi
 
 for layer in "${LAYERS[@]}"; do
-  if [ "$layer" = "orchestration" ]; then
+  if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
     continue
   fi
   sync_layer "$layer"
 done
 
-sha_before_binding="$GIT_SHA"
-if has_layer orchestration && has_layer ingestion; then
-  publish_pipeline_bindings
-fi
-if [ "$GIT_SHA" != "$sha_before_binding" ]; then
-  for layer in "${LAYERS[@]}"; do
-    if [ "$layer" = "orchestration" ]; then
-      continue
-    fi
-    sync_layer "$layer"
-  done
-fi
-if has_layer orchestration; then
-  sync_layer orchestration
-  if has_layer ingestion; then
-    patch_orchestration_pipelines
+if has_layer ingestion; then
+  if ! has_layer data-stores; then
+    echo "branch-ingestion-${ISSUE_KEY} needs branch-data-stores-${ISSUE_KEY} so notebooks can bind to its lakehouses." >&2
+    exit 1
   fi
+  data_stores_id="$(lookup_workspace_id "branch-data-stores-${ISSUE_KEY}")"
+  lakehouses="$(list_item_map "$data_stores_id" "Lakehouse")"
+  python3 .github/scripts/rebind_feature_bindings.py notebooks \
+    --workspace-id "$data_stores_id" \
+    --items "$lakehouses" \
+    --root solution/ingestion
+  sha_before_lakehouses="$GIT_SHA"
+  commit_binding_changes "Bind notebooks to branch-data-stores-${ISSUE_KEY}."
+  if [ "$GIT_SHA" != "$sha_before_lakehouses" ]; then
+    sync_layer data-stores
+  fi
+  sync_layer ingestion
+fi
+
+if has_layer orchestration; then
+  if ! has_layer ingestion; then
+    echo "branch-orchestration-${ISSUE_KEY} needs branch-ingestion-${ISSUE_KEY} so pipelines can bind to its notebooks." >&2
+    exit 1
+  fi
+  ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
+  notebooks="$(list_item_map "$ingestion_id" "Notebook")"
+  python3 .github/scripts/rebind_feature_bindings.py pipelines \
+    --workspace-id "$ingestion_id" \
+    --items "$notebooks" \
+    --root solution/orchestration
+  sha_before_pipelines="$GIT_SHA"
+  commit_binding_changes "Bind pipelines to branch-ingestion-${ISSUE_KEY}."
+  if [ "$GIT_SHA" != "$sha_before_pipelines" ]; then
+    resync_synced_layers
+  fi
+  sync_layer orchestration
 fi

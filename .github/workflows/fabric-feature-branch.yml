@@ -6,8 +6,8 @@ on:
       - "feature/**"
       - "feature/reporting/**"
 
-# write: the sync script may push a commit that replaces notebook ids from a
-# deleted feature workspace before the orchestration workspace updates.
+# write: sync pushes commits that bind notebooks to the branch data-stores
+# workspace and pipelines to the branch ingestion workspace.
 permissions:
   contents: write
 
