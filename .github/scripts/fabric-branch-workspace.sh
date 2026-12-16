@@ -60,21 +60,44 @@ if [ -z "$TOKEN" ]; then
 fi
 
 auth_header=("Authorization: Bearer ${TOKEN}")
+SP_OID="$(caller_oid)"
+
+caller_oid() {
+  local payload pad
+  payload="$(printf '%s' "$TOKEN" | cut -d. -f2 | tr '_-' '/+')"
+  pad=$(( (4 - ${#payload} % 4) % 4 ))
+  if [ "$pad" -gt 0 ]; then
+    payload="${payload}$(printf '%*s' "$pad" '' | tr ' ' '=')"
+  fi
+  printf '%s' "$payload" | base64 -d 2>/dev/null | jq -r '.oid // empty'
+}
 
 find_workspace_id() {
   local url="https://api.fabric.microsoft.com/v1/workspaces"
-  local id=""
+  local seen=0
+  VISIBLE_BRANCHES=""
   while [ -n "$url" ]; do
-    local resp
-    resp="$(curl -sS -H "${auth_header[0]}" "$url")"
-    id="$(echo "$resp" | jq -r --arg name "$DISPLAY_NAME" '.value[]? | select(.displayName == $name) | .id' | head -n 1)"
-    if [ -n "$id" ] && [ "$id" != "null" ]; then
+    local body code id continuation page
+    body="$(mktemp)"
+    code="$(curl -sS -o "$body" -w "%{http_code}" -H "${auth_header[0]}" "$url")"
+    if [ "$code" != "200" ]; then
+      echo "Listing workspaces failed with HTTP ${code}." >&2
+      cat "$body" >&2
+      rm -f "$body"
+      return 2
+    fi
+    page="$(jq -r '.value | length' "$body")"
+    seen=$((seen + page))
+    VISIBLE_BRANCHES="${VISIBLE_BRANCHES}"$'\n'"$(jq -r '.value[]? | .displayName | select(startswith("branch-"))' "$body")"
+    id="$(jq -r --arg name "$DISPLAY_NAME" '[.value[]? | select(.displayName == $name) | .id][0] // empty' "$body")"
+    continuation="$(jq -r '.continuationToken // empty' "$body")"
+    rm -f "$body"
+    if [ -n "$id" ]; then
       echo "$id"
       return 0
     fi
-    local continuation
-    continuation="$(echo "$resp" | jq -r '.continuationToken // empty')"
     if [ -z "$continuation" ]; then
+      echo "Workspace list returned ${seen} workspaces and did not include ${DISPLAY_NAME}." >&2
       return 1
     fi
     url="https://api.fabric.microsoft.com/v1/workspaces?continuationToken=$(jq -nr --arg c "$continuation" '$c|@uri')"
@@ -144,16 +167,54 @@ prepare_layer() {
   fi
 }
 
+grant_admin() {
+  local principal_id="$1"
+  local principal_type="$2"
+  local role_code
+  role_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
+    -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/roleAssignments" \
+    -H "${auth_header[0]}" \
+    -H "Content-Type: application/json" \
+    -d "$(jq -nc --arg id "$principal_id" --arg type "$principal_type" '{principal:{id:$id,type:$type},role:"Admin"}')")"
+  if [ "$role_code" -ge 300 ] && [ "$role_code" != "409" ]; then
+    echo "Admin role assignment for ${principal_type} ${principal_id} returned HTTP ${role_code}." >&2
+    cat /tmp/fabric-body.json >&2
+    exit 1
+  fi
+}
+
 delete_layer() {
   prepare_layer "$1"
-  if ! WORKSPACE_ID="$(find_workspace_id)"; then
-    echo "No workspace named ${DISPLAY_NAME}. Nothing to delete."
-    return 0
+  local found status
+  set +e
+  found="$(find_workspace_id)"
+  status=$?
+  set -e
+  if [ "$status" -eq 2 ]; then
+    exit 1
   fi
+  if [ "$status" -ne 0 ]; then
+    echo "Cannot delete ${DISPLAY_NAME}. The service principal cannot see it, so the previous run reported success without deleting it." >&2
+    if [ -n "${VISIBLE_BRANCHES:-}" ]; then
+      echo "Feature workspaces visible to the service principal:" >&2
+      printf '%s\n' "$VISIBLE_BRANCHES" | sed '/^$/d' | sort -u >&2
+    fi
+    return 1
+  fi
+  WORKSPACE_ID="$found"
   local http_code
-  http_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
+  http_code="$(curl -sS -D /tmp/fabric-headers -o /tmp/fabric-body.json -w "%{http_code}" \
     -X DELETE "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}" \
     -H "${auth_header[0]}")"
+  if [ "$http_code" = "202" ]; then
+    local location
+    location="$(grep -i '^location:' /tmp/fabric-headers | awk '{print $2}' | tr -d '\r' || true)"
+    if [ -n "${location:-}" ]; then
+      wait_for_operation "$location"
+    fi
+    echo "Deleted ${DISPLAY_NAME} (${WORKSPACE_ID})."
+    return 0
+  fi
   if [ "$http_code" != "200" ] && [ "$http_code" != "204" ]; then
     echo "Delete of ${DISPLAY_NAME} failed with HTTP ${http_code}" >&2
     cat /tmp/fabric-body.json >&2
@@ -177,20 +238,14 @@ sync_layer() {
     echo "Reusing ${DISPLAY_NAME} (${WORKSPACE_ID})."
   fi
 
-  local admin_id admin_type role_code assign_code status_code connect_body workspace_head
+  local admin_id admin_type assign_code status_code connect_body workspace_head
   admin_id="$(jq -r '.generic.permissions.Admin[0].id // empty' automation/resources/environments/feature.json)"
   admin_type="$(jq -r '.generic.permissions.Admin[0].type // "User"' automation/resources/environments/feature.json)"
   if [ -n "$admin_id" ]; then
-    role_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
-      -X POST "https://api.fabric.microsoft.com/v1/workspaces/${WORKSPACE_ID}/roleAssignments" \
-      -H "${auth_header[0]}" \
-      -H "Content-Type: application/json" \
-      -d "$(jq -nc --arg id "$admin_id" --arg type "$admin_type" '{principal:{id:$id,type:$type},role:"Admin"}')")"
-    if [ "$role_code" -ge 300 ] && [ "$role_code" != "409" ]; then
-      echo "Admin role assignment returned HTTP ${role_code}." >&2
-      cat /tmp/fabric-body.json >&2
-      exit 1
-    fi
+    grant_admin "$admin_id" "$admin_type"
+  fi
+  if [ -n "${SP_OID:-}" ]; then
+    grant_admin "$SP_OID" "ServicePrincipal"
   fi
 
   assign_code="$(curl -sS -o /tmp/fabric-body.json -w "%{http_code}" \
@@ -255,10 +310,11 @@ sync_layer() {
 }
 
 if [ "$MODE" = "delete" ]; then
+  missing=0
   for layer in "${LAYERS[@]}"; do
-    delete_layer "$layer"
+    delete_layer "$layer" || missing=1
   done
-  exit 0
+  exit "$missing"
 fi
 
 if [ "$MODE" != "sync" ]; then
