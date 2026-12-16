@@ -11,7 +11,7 @@
 
 # CELL ********************
 
-print("Test binding notebook works")
+print("Test binding notebook works 123")
 
 
 # METADATA ********************
