@@ -6,8 +6,10 @@ on:
       - "feature/**"
       - "feature/reporting/**"
 
+# write: the sync script may push a commit that replaces notebook ids from a
+# deleted feature workspace before the orchestration workspace updates.
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   create-branch-workspace:
