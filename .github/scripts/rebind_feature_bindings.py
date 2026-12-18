@@ -13,7 +13,7 @@ import re
 import sys
 from pathlib import Path
 
-META_BLOCK = re.compile(r"(?ms)^# META \{.*?^# META \}")
+META_BLOCK = re.compile(r"(?ms)^# META \{.*?^# META \}[ \t]*\r?\n")
 LAKEHOUSE_CONSTANT = re.compile(r"(?m)^[A-Z0-9_]*LAKEHOUSE\s*=\s*\"([^\"]+)\"")
 
 
