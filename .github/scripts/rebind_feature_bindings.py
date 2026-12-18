@@ -129,7 +129,7 @@ def rebind_pipeline(path: Path, workspace_id: str, notebooks: dict[str, str]) ->
             + "\n".join(missing)
         )
     if changed:
-        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")
+        path.write_text(json.dumps(document, indent=2), encoding="utf-8", newline="\n")
         print(f"Bound {path.as_posix()} to workspace {workspace_id}.")
     return changed
 
