@@ -13,8 +13,8 @@
           "secureInput": false
         },
         "typeProperties": {
-          "notebookId": "9d601f0d-c406-4a2c-812a-e5c5c4e69e51",
-          "workspaceId": "6458c739-ec10-4ff8-ba1c-9cef223be9bf"
+          "notebookId": "bf897d46-ef7c-4823-8593-dbd886f170ea",
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       },
       {
@@ -36,8 +36,8 @@
           "secureInput": false
         },
         "typeProperties": {
-          "notebookId": "95ec555f-0364-4868-a8b6-e0e217837243",
-          "workspaceId": "6458c739-ec10-4ff8-ba1c-9cef223be9bf"
+          "notebookId": "5f1d04fd-c0ed-4f56-a4df-c71941539e8b",
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       }
     ]

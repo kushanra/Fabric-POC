@@ -8,12 +8,12 @@
 # META   },
 # META   "dependencies": {
 # META     "lakehouse": {
-# META       "default_lakehouse": "bdace86f-3b41-458d-bf25-c31414447de4",
+# META       "default_lakehouse": "4fee7738-39d0-4eab-af3f-1e036dbf2d4f",
 # META       "default_lakehouse_name": "Landing",
-# META       "default_lakehouse_workspace_id": "e47fe29c-593b-458c-97e1-b2c86700fa62",
+# META       "default_lakehouse_workspace_id": "831fee68-6dfb-4d68-8f17-b192bde14000",
 # META       "known_lakehouses": [
 # META         {
-# META           "id": "bdace86f-3b41-458d-bf25-c31414447de4"
+# META           "id": "4fee7738-39d0-4eab-af3f-1e036dbf2d4f"
 # META         }
 # META       ]
 # META     }
