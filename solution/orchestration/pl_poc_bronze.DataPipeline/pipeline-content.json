@@ -16,6 +16,29 @@
           "notebookId": "bf897d46-ef7c-4823-8593-dbd886f170ea",
           "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
+      },
+      {
+        "name": "nb_test",
+        "type": "TridentNotebook",
+        "dependsOn": [
+          {
+            "activity": "nb_poc_bronze_sample",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebookId": "5f1d04fd-c0ed-4f56-a4df-c71941539e8b",
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
+        }
       }
     ]
   }

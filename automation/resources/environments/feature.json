@@ -4,6 +4,24 @@
     "capacity_id": "fb2778a6-26ff-4992-95b6-fb64bfa791e4",
     "branch_layers": ["data-stores", "ingestion", "orchestration"],
     "reporting_branch_layers": ["reporting"],
+    "bindings": [
+        {
+            "from_layer": "ingestion",
+            "from_item_type": "Notebook",
+            "to_layer": "data-stores",
+            "to_item_type": "Lakehouse",
+            "kind": "notebooks",
+            "part_path": "notebook-content.py"
+        },
+        {
+            "from_layer": "orchestration",
+            "from_item_type": "DataPipeline",
+            "to_layer": "ingestion",
+            "to_item_type": "Notebook",
+            "kind": "pipelines",
+            "part_path": "pipeline-content.json"
+        }
+    ],
     "generic": {
         "merge_type": 2,
         "environment_name": "feature",

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Create, update, or delete the isolated Fabric workspaces for one feature branch.
-# feature/<initials>-<issueKey>-<slug> creates data-stores, ingestion, and orchestration.
-# feature/reporting/<initials>-<issueKey>-<slug> creates reporting only.
-# Shared dev-*, tst-*, and prd-* workspaces are never modified.
-# Git keeps dev-data-stores and dev-ingestion item ids so a merge to main does
-# not point dev at a feature workspace. After each feature workspace updates
-# from Git, its own items are rebound to the branch data-stores and ingestion
-# workspaces. Those ids are not committed.
+# feature/<initials>-<issueKey>-<slug> uses branch_layers from feature.json.
+# feature/reporting/<initials>-<issueKey>-<slug> uses reporting_branch_layers.
+# Shared environment workspaces from infrastructure.json are never modified.
+# Git keeps the primary environment's item ids so a merge to main does not point
+# that environment at a feature workspace. After each feature workspace updates
+# from Git, its items are rebound to the feature workspace named by the binding.
+# Those ids are not committed.
+# Workspace names come from feature.json and infrastructure.json. Which layer
+# references which other layer comes from feature.json bindings. A pipeline
+# activity name is not the notebook name: notebookId is mapped by pairing items
+# that share a display name.
 set -euo pipefail
 
 MODE="${1:-}"
@@ -48,6 +52,34 @@ if [ "${#LAYERS[@]}" -eq 0 ]; then
   echo "No feature layers configured for ${BRANCH_NAME}." >&2
   exit 1
 fi
+
+ENV_DIR="automation/resources/environments"
+FEATURE_CONFIG="${ENV_DIR}/feature.json"
+INFRA_CONFIG="${ENV_DIR}/infrastructure.json"
+FEATURE_TEMPLATE="$(jq -r '.feature_name // empty' "$FEATURE_CONFIG")"
+SOLUTION_TEMPLATE="$(jq -r '.name // empty' "$INFRA_CONFIG")"
+PRIMARY_ENV=""
+for env_file in "$ENV_DIR"/infrastructure.*.json; do
+  [ -f "$env_file" ] || continue
+  if [ "$(jq -r '.generic.is_primary // false' "$env_file")" = "true" ]; then
+    PRIMARY_ENV="$(jq -r '.generic.environment_name // empty' "$env_file")"
+  fi
+done
+if [ -z "$FEATURE_TEMPLATE" ] || [ -z "$SOLUTION_TEMPLATE" ] || [ -z "$PRIMARY_ENV" ]; then
+  echo "Workspace names need feature.json feature_name, infrastructure.json name, and one infrastructure file with generic.is_primary." >&2
+  exit 1
+fi
+if [ "$(jq -r '.bindings | type' "$FEATURE_CONFIG")" != "array" ]; then
+  echo "${FEATURE_CONFIG} must define bindings as an array." >&2
+  exit 1
+fi
+while IFS= read -r configured_layer; do
+  [ -n "$configured_layer" ] || continue
+  if [ "$(jq -r --arg layer "$configured_layer" '.layers[$layer].git_directoryName // empty' "$FEATURE_CONFIG")" = "" ]; then
+    echo "Binding layer '${configured_layer}' has no git directory in feature.json." >&2
+    exit 1
+  fi
+done < <(jq -r '.bindings[] | .from_layer, .to_layer' "$FEATURE_CONFIG")
 
 token_response="$(curl -sS -X POST \
   "https://login.microsoftonline.com/${FABRIC_TENANT_ID}/oauth2/v2.0/token" \
@@ -93,7 +125,7 @@ find_workspace_id() {
     fi
     page="$(jq -r '.value | length' "$body")"
     seen=$((seen + page))
-    VISIBLE_BRANCHES="${VISIBLE_BRANCHES}"$'\n'"$(jq -r '.value[]? | .displayName | select(startswith("branch-"))' "$body")"
+    VISIBLE_BRANCHES="${VISIBLE_BRANCHES}"$'\n'"$(jq -r --argjson names "$FEATURE_WORKSPACE_NAMES" '.value[]? | .displayName | select(. as $name | $names | index($name))' "$body")"
     id="$(jq -r --arg name "$DISPLAY_NAME" '[.value[]? | select(.displayName == $name) | .id][0] // empty' "$body")"
     continuation="$(jq -r '.continuationToken // empty' "$body")"
     rm -f "$body"
@@ -155,17 +187,50 @@ fabric_post() {
   return 1
 }
 
+render_template() {
+  local template="$1"
+  local layer="$2"
+  local feature="$3"
+  local environment="$4"
+  local rendered="$template"
+  rendered="${rendered//\{layer_name\}/$layer}"
+  rendered="${rendered//\{layer\}/$layer}"
+  rendered="${rendered//\{feature_name\}/$feature}"
+  rendered="${rendered//\{issue_key\}/$feature}"
+  rendered="${rendered//\{environment\}/$environment}"
+  rendered="${rendered//\{environment_name\}/$environment}"
+  if [[ "$rendered" == *"{"* ]]; then
+    echo "Workspace name template '${template}' left unresolved placeholders in '${rendered}'." >&2
+    exit 1
+  fi
+  printf '%s' "$rendered"
+}
+
+feature_workspace_name() {
+  render_template "$FEATURE_TEMPLATE" "$1" "$ISSUE_KEY" ""
+}
+
+shared_workspace_name() {
+  local layer="$1"
+  local environment="${2:-$PRIMARY_ENV}"
+  render_template "$SOLUTION_TEMPLATE" "$layer" "" "$environment"
+}
+
 prepare_layer() {
   local layer="$1"
-  DISPLAY_NAME="branch-${layer}-${ISSUE_KEY}"
-  DIRECTORY="$(jq -r --arg layer "$layer" '.layers[$layer].git_directoryName // empty' automation/resources/environments/feature.json)"
-  case "$DISPLAY_NAME" in
-    branch-ingestion-*|branch-data-stores-*|branch-orchestration-*|branch-reporting-*) ;;
-    *)
-      echo "Refusing to touch workspace '${DISPLAY_NAME}'." >&2
+  local env_file env_name shared_name
+  DISPLAY_NAME="$(feature_workspace_name "$layer")"
+  DIRECTORY="$(jq -r --arg layer "$layer" '.layers[$layer].git_directoryName // empty' "$FEATURE_CONFIG")"
+  for env_file in "$ENV_DIR"/infrastructure.*.json; do
+    [ -f "$env_file" ] || continue
+    env_name="$(jq -r '.generic.environment_name // empty' "$env_file")"
+    [ -n "$env_name" ] || continue
+    shared_name="$(shared_workspace_name "$layer" "$env_name")"
+    if [ "$DISPLAY_NAME" = "$shared_name" ]; then
+      echo "Refusing to touch shared workspace '${DISPLAY_NAME}'." >&2
       exit 1
-      ;;
-  esac
+    fi
+  done
   if [ -z "$DIRECTORY" ]; then
     echo "feature.json has no git directory for layer ${layer}." >&2
     exit 1
@@ -380,15 +445,19 @@ list_item_map() {
 
 commit_binding_changes() {
   local message="$1"
-  if git diff --quiet -- solution/ingestion solution/orchestration; then
-    echo "Git already references the dev workspaces."
+  shift
+  if [ "$#" -eq 0 ]; then
+    return 0
+  fi
+  if git diff --quiet -- "$@"; then
+    echo "Git already references the ${PRIMARY_ENV} workspaces."
     return 0
   fi
   if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
-    echo "Git files were pointed at the dev workspaces. Commit and push them, then run sync again." >&2
+    echo "Git files were pointed at the ${PRIMARY_ENV} workspaces. Commit and push them, then run sync again." >&2
     exit 1
   fi
-  git add -- solution/ingestion solution/orchestration
+  git add -- "$@"
   git -c user.name="github-actions[bot]" \
     -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
     commit -m "$message"
@@ -416,6 +485,48 @@ wait_for_items() {
   return 1
 }
 
+# getDefinition is often a long-running call. 202 means the definition is
+# available from the operation result after it succeeds.
+get_item_definition() {
+  local ws="$1"
+  local item_id="$2"
+  local dest="$3"
+  local headers body code location result_url
+  headers="$(mktemp)"
+  body="$(mktemp)"
+  code="$(curl -sS -D "$headers" -o "$body" -w "%{http_code}" \
+    -X POST "https://api.fabric.microsoft.com/v1/workspaces/${ws}/items/${item_id}/getDefinition" \
+    -H "${auth_header[0]}" \
+    -H "Content-Type: application/json" \
+    -d '{}')"
+  if [ "$code" = "202" ]; then
+    location="$(grep -i '^location:' "$headers" | awk '{print $2}' | tr -d '\r')"
+    case "$location" in
+      http*) ;;
+      /*) location="https://api.fabric.microsoft.com${location}" ;;
+    esac
+    wait_for_operation "$location"
+    result_url="${location%/}/result"
+    code="$(curl -sS -o "$dest" -w "%{http_code}" -H "${auth_header[0]}" "$result_url")"
+    rm -f "$headers" "$body"
+    if [ "$code" != "200" ]; then
+      echo "Definition result failed with HTTP ${code}." >&2
+      cat "$dest" >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [ "$code" = "200" ]; then
+    mv "$body" "$dest"
+    rm -f "$headers"
+    return 0
+  fi
+  echo "Reading definition failed with HTTP ${code}." >&2
+  cat "$body" >&2
+  rm -f "$headers" "$body"
+  return 1
+}
+
 # Rebind items that already exist in a feature workspace. Git is not changed.
 patch_workspace_items() {
   local ws="$1"
@@ -424,19 +535,14 @@ patch_workspace_items() {
   local part_path="$4"
   local target_ws="$5"
   local items_json="$6"
+  local id_names="${7:-{\}}"
   local item_map name item_id body code payload rewritten updated_body before after work
   item_map="$(list_item_map "$ws" "$item_type")"
   while IFS=$'\t' read -r name item_id; do
     [ -n "$item_id" ] || continue
     body="$(mktemp)"
-    code="$(curl -sS -o "$body" -w "%{http_code}" \
-      -X POST "https://api.fabric.microsoft.com/v1/workspaces/${ws}/items/${item_id}/getDefinition" \
-      -H "${auth_header[0]}" \
-      -H "Content-Type: application/json" \
-      -d '{}')"
-    if [ "$code" != "200" ]; then
-      echo "Reading ${name} failed with HTTP ${code}." >&2
-      cat "$body" >&2
+    if ! get_item_definition "$ws" "$item_id" "$body"; then
+      echo "Reading ${name} failed." >&2
       rm -f "$body"
       exit 1
     fi
@@ -451,6 +557,7 @@ patch_workspace_items() {
     python3 .github/scripts/rebind_feature_bindings.py "$kind" \
       --workspace-id "$target_ws" \
       --items "$items_json" \
+      --id-names "$id_names" \
       --root "$work"
     after="$(cat "${work}/${part_path}")"
     if [ "$before" = "$after" ]; then
@@ -467,6 +574,15 @@ patch_workspace_items() {
     rm -f "$body"
   done < <(jq -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$item_map")
 }
+
+FEATURE_WORKSPACE_NAMES="$(
+  feature_names=()
+  while IFS= read -r feature_layer; do
+    [ -n "$feature_layer" ] || continue
+    feature_names+=("$(feature_workspace_name "$feature_layer")")
+  done < <(jq -r '.layers | keys[]' "$FEATURE_CONFIG")
+  jq -nc --args '$ARGS.positional' "${feature_names[@]}"
+)"
 
 if [ "$MODE" = "delete" ]; then
   missing=0
@@ -486,59 +602,161 @@ if [ -z "$GIT_SHA" ] || [ -z "$GIT_OWNER" ] || [ -z "$GIT_REPO" ]; then
   exit 1
 fi
 
-for layer in "${LAYERS[@]}"; do
-  if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
-    continue
-  fi
-  sync_layer "$layer"
-done
+is_binding_source() {
+  local layer="$1"
+  jq -e --arg layer "$layer" 'any(.bindings[]?; .from_layer == $layer)' "$FEATURE_CONFIG" >/dev/null
+}
 
-sha_before_git_ids="$GIT_SHA"
-if has_layer ingestion; then
-  dev_data_stores_id="$(lookup_workspace_id "dev-data-stores")"
-  dev_lakehouses="$(wait_for_items "$dev_data_stores_id" "Lakehouse" "lakehouses in dev-data-stores")"
-  python3 .github/scripts/rebind_feature_bindings.py notebooks \
-    --workspace-id "$dev_data_stores_id" \
-    --items "$dev_lakehouses" \
-    --root solution/ingestion
-fi
-if has_layer orchestration; then
-  dev_ingestion_id="$(lookup_workspace_id "dev-ingestion")"
-  dev_notebooks="$(wait_for_items "$dev_ingestion_id" "Notebook" "notebooks in dev-ingestion")"
-  python3 .github/scripts/rebind_feature_bindings.py pipelines \
-    --workspace-id "$dev_ingestion_id" \
-    --items "$dev_notebooks" \
-    --root solution/orchestration
-fi
-if has_layer ingestion || has_layer orchestration; then
-  commit_binding_changes "Keep Git notebook and pipeline ids on the dev workspaces."
-fi
-if [ "$GIT_SHA" != "$sha_before_git_ids" ]; then
+binding_field() {
+  jq -r --argjson index "$1" --arg field "$2" '.bindings[$index][$field] // empty' "$FEATURE_CONFIG"
+}
+
+git_directory() {
+  jq -r --arg layer "$1" '.layers[$layer].git_directoryName // empty' "$FEATURE_CONFIG"
+}
+
+require_binding_field() {
+  local value="$1"
+  local field="$2"
+  if [ -z "$value" ]; then
+    echo "feature.json binding is missing ${field}." >&2
+    exit 1
+  fi
+}
+
+sync_layers_without_bindings() {
+  local layer
   for layer in "${LAYERS[@]}"; do
-    if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
+    if is_binding_source "$layer"; then
       continue
     fi
     sync_layer "$layer"
   done
-fi
-if has_layer ingestion; then
-  sync_layer ingestion
-fi
-if has_layer orchestration; then
-  sync_layer orchestration
-fi
+}
 
-if has_layer ingestion && has_layer data-stores; then
-  branch_data_stores_id="$(lookup_workspace_id "branch-data-stores-${ISSUE_KEY}")"
-  branch_ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
-  branch_lakehouses="$(wait_for_items "$branch_data_stores_id" "Lakehouse" "lakehouses in branch-data-stores-${ISSUE_KEY}")"
-  patch_workspace_items "$branch_ingestion_id" "Notebook" "notebooks" "notebook-content.py" \
-    "$branch_data_stores_id" "$branch_lakehouses"
+# Point Git files at the primary environment. Pipeline notebook ids committed
+# from a feature workspace are translated by display name, not activity name.
+rewrite_binding() {
+  local index="$1"
+  local from_layer to_layer kind item_type root shared_name shared_id shared_items
+  local feature_name feature_id lookup_status feature_items item_map
+  from_layer="$(binding_field "$index" from_layer)"
+  to_layer="$(binding_field "$index" to_layer)"
+  kind="$(binding_field "$index" kind)"
+  item_type="$(binding_field "$index" to_item_type)"
+  require_binding_field "$from_layer" "from_layer"
+  require_binding_field "$to_layer" "to_layer"
+  require_binding_field "$kind" "kind"
+  require_binding_field "$item_type" "to_item_type"
+  if ! has_layer "$from_layer"; then
+    return 0
+  fi
+  root="$(git_directory "$from_layer")"
+  shared_name="$(shared_workspace_name "$to_layer")"
+  shared_id="$(lookup_workspace_id "$shared_name")"
+  shared_items="$(wait_for_items "$shared_id" "$item_type" "${item_type} items in ${shared_name}")"
+  if [ "$kind" = "notebooks" ]; then
+    python3 .github/scripts/rebind_feature_bindings.py notebooks \
+      --workspace-id "$shared_id" \
+      --items "$shared_items" \
+      --root "$root"
+    return 0
+  fi
+  if [ "$kind" != "pipelines" ]; then
+    echo "feature.json binding kind '${kind}' is not supported." >&2
+    exit 1
+  fi
+  feature_items='{}'
+  feature_name="$(feature_workspace_name "$to_layer")"
+  set +e
+  feature_id="$(lookup_workspace_id "$feature_name" quiet)"
+  lookup_status=$?
+  set -e
+  if [ "$lookup_status" -eq 2 ]; then
+    exit 2
+  fi
+  if [ "$lookup_status" -eq 0 ] && [ -n "$feature_id" ]; then
+    feature_items="$(list_item_map "$feature_id" "$item_type")"
+  fi
+  item_map="$(python3 .github/scripts/rebind_feature_bindings.py map \
+    --source "$feature_items" \
+    --target "$shared_items")"
+  python3 .github/scripts/rebind_feature_bindings.py pipelines \
+    --workspace-id "$shared_id" \
+    --items "$(jq -c '.ids' <<<"$item_map")" \
+    --id-names "$(jq -c '.names' <<<"$item_map")" \
+    --root "$root"
+}
+
+# Rebind the feature workspace to its own items. Git is not changed.
+patch_binding() {
+  local index="$1"
+  local from_layer to_layer kind from_item_type to_item_type part_path
+  local feature_from_name feature_to_name shared_name
+  local feature_from_id feature_to_id shared_id shared_items feature_items item_map
+  from_layer="$(binding_field "$index" from_layer)"
+  to_layer="$(binding_field "$index" to_layer)"
+  kind="$(binding_field "$index" kind)"
+  from_item_type="$(binding_field "$index" from_item_type)"
+  to_item_type="$(binding_field "$index" to_item_type)"
+  part_path="$(binding_field "$index" part_path)"
+  require_binding_field "$from_item_type" "from_item_type"
+  require_binding_field "$part_path" "part_path"
+  if ! has_layer "$from_layer" || ! has_layer "$to_layer"; then
+    return 0
+  fi
+  feature_from_name="$(feature_workspace_name "$from_layer")"
+  feature_to_name="$(feature_workspace_name "$to_layer")"
+  feature_from_id="$(lookup_workspace_id "$feature_from_name")"
+  feature_to_id="$(lookup_workspace_id "$feature_to_name")"
+  feature_items="$(wait_for_items "$feature_to_id" "$to_item_type" "${to_item_type} items in ${feature_to_name}")"
+  if [ "$kind" = "notebooks" ]; then
+    patch_workspace_items "$feature_from_id" "$from_item_type" "$kind" "$part_path" \
+      "$feature_to_id" "$feature_items"
+    return 0
+  fi
+  if [ "$kind" != "pipelines" ]; then
+    echo "feature.json binding kind '${kind}' is not supported." >&2
+    exit 1
+  fi
+  shared_name="$(shared_workspace_name "$to_layer")"
+  shared_id="$(lookup_workspace_id "$shared_name")"
+  shared_items="$(wait_for_items "$shared_id" "$to_item_type" "${to_item_type} items in ${shared_name}")"
+  item_map="$(python3 .github/scripts/rebind_feature_bindings.py map \
+    --source "$shared_items" \
+    --target "$feature_items")"
+  patch_workspace_items "$feature_from_id" "$from_item_type" "$kind" "$part_path" \
+    "$feature_to_id" "$(jq -c '.ids' <<<"$item_map")" "$(jq -c '.names' <<<"$item_map")"
+}
+
+sync_layers_without_bindings
+
+sha_before_git_ids="$GIT_SHA"
+binding_total="$(jq -r '.bindings | length' "$FEATURE_CONFIG")"
+git_roots=()
+if [ "$binding_total" -gt 0 ]; then
+  for binding_index in $(seq 0 $((binding_total - 1))); do
+    binding_from="$(binding_field "$binding_index" from_layer)"
+    if ! has_layer "$binding_from"; then
+      continue
+    fi
+    rewrite_binding "$binding_index"
+    git_roots+=("$(git_directory "$binding_from")")
+  done
 fi
-if has_layer orchestration && has_layer ingestion; then
-  branch_ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
-  branch_orchestration_id="$(lookup_workspace_id "branch-orchestration-${ISSUE_KEY}")"
-  branch_notebooks="$(wait_for_items "$branch_ingestion_id" "Notebook" "notebooks in branch-ingestion-${ISSUE_KEY}")"
-  patch_workspace_items "$branch_orchestration_id" "DataPipeline" "pipelines" "pipeline-content.json" \
-    "$branch_ingestion_id" "$branch_notebooks"
+if [ "${#git_roots[@]}" -gt 0 ]; then
+  commit_binding_changes "Keep Git item ids on the ${PRIMARY_ENV} workspaces." "${git_roots[@]}"
+fi
+if [ "$GIT_SHA" != "$sha_before_git_ids" ]; then
+  sync_layers_without_bindings
+fi
+for layer in "${LAYERS[@]}"; do
+  if is_binding_source "$layer"; then
+    sync_layer "$layer"
+  fi
+done
+if [ "$binding_total" -gt 0 ]; then
+  for binding_index in $(seq 0 $((binding_total - 1))); do
+    patch_binding "$binding_index"
+  done
 fi
