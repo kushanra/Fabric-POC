@@ -416,6 +416,48 @@ wait_for_items() {
   return 1
 }
 
+# getDefinition is often a long-running call. 202 means the definition is
+# available from the operation result after it succeeds.
+get_item_definition() {
+  local ws="$1"
+  local item_id="$2"
+  local dest="$3"
+  local headers body code location result_url
+  headers="$(mktemp)"
+  body="$(mktemp)"
+  code="$(curl -sS -D "$headers" -o "$body" -w "%{http_code}" \
+    -X POST "https://api.fabric.microsoft.com/v1/workspaces/${ws}/items/${item_id}/getDefinition" \
+    -H "${auth_header[0]}" \
+    -H "Content-Type: application/json" \
+    -d '{}')"
+  if [ "$code" = "202" ]; then
+    location="$(grep -i '^location:' "$headers" | awk '{print $2}' | tr -d '\r')"
+    case "$location" in
+      http*) ;;
+      /*) location="https://api.fabric.microsoft.com${location}" ;;
+    esac
+    wait_for_operation "$location"
+    result_url="${location%/}/result"
+    code="$(curl -sS -o "$dest" -w "%{http_code}" -H "${auth_header[0]}" "$result_url")"
+    rm -f "$headers" "$body"
+    if [ "$code" != "200" ]; then
+      echo "Definition result failed with HTTP ${code}." >&2
+      cat "$dest" >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [ "$code" = "200" ]; then
+    mv "$body" "$dest"
+    rm -f "$headers"
+    return 0
+  fi
+  echo "Reading definition failed with HTTP ${code}." >&2
+  cat "$body" >&2
+  rm -f "$headers" "$body"
+  return 1
+}
+
 # Rebind items that already exist in a feature workspace. Git is not changed.
 patch_workspace_items() {
   local ws="$1"
@@ -429,14 +471,8 @@ patch_workspace_items() {
   while IFS=$'\t' read -r name item_id; do
     [ -n "$item_id" ] || continue
     body="$(mktemp)"
-    code="$(curl -sS -o "$body" -w "%{http_code}" \
-      -X POST "https://api.fabric.microsoft.com/v1/workspaces/${ws}/items/${item_id}/getDefinition" \
-      -H "${auth_header[0]}" \
-      -H "Content-Type: application/json" \
-      -d '{}')"
-    if [ "$code" != "200" ]; then
-      echo "Reading ${name} failed with HTTP ${code}." >&2
-      cat "$body" >&2
+    if ! get_item_definition "$ws" "$item_id" "$body"; then
+      echo "Reading ${name} failed." >&2
       rm -f "$body"
       exit 1
     fi
