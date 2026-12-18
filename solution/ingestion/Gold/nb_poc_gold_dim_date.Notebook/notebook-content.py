@@ -8,12 +8,12 @@
 # META   },
 # META   "dependencies": {
 # META     "lakehouse": {
-# META       "default_lakehouse": "43775dfc-5589-441d-b6d4-4395cc9e5efc",
+# META       "default_lakehouse": "3a7cf907-0a70-4943-98e7-4946d01db158",
 # META       "default_lakehouse_name": "Curated",
-# META       "default_lakehouse_workspace_id": "e47fe29c-593b-458c-97e1-b2c86700fa62",
+# META       "default_lakehouse_workspace_id": "831fee68-6dfb-4d68-8f17-b192bde14000",
 # META       "known_lakehouses": [
 # META         {
-# META           "id": "43775dfc-5589-441d-b6d4-4395cc9e5efc"
+# META           "id": "3a7cf907-0a70-4943-98e7-4946d01db158"
 # META         }
 # META       ]
 # META     }
