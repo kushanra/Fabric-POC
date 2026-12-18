@@ -6,8 +6,9 @@ on:
       - "feature/**"
       - "feature/reporting/**"
 
-# write: sync pushes commits that bind notebooks to the branch data-stores
-# workspace and pipelines to the branch ingestion workspace.
+# write: if Git contains feature-workspace ids, sync commits the dev ids back
+# before the workspaces update. Feature workspaces are rebound afterwards
+# without another commit.
 permissions:
   contents: write
 

@@ -1,7 +1,8 @@
-"""Point feature-branch Git artifacts at the workspaces created for that branch.
+"""Point notebook lakehouses and pipeline notebooks at one workspace's items.
 
-Notebooks bind to lakehouses in branch-data-stores. Pipelines bind to notebooks
-in branch-ingestion. Item ids come from those workspaces, matched by name.
+Git is updated with the dev workspace ids. The feature-branch script then calls
+this against copies of the feature workspace item definitions so those
+workspaces use their own items without committing those ids.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ def rebind_notebook(path: Path, workspace_id: str, lakehouses: dict[str, str]) -
     rewritten = META_BLOCK.sub(replace, original)
     if missing:
         raise SystemExit(
-            "These notebooks reference lakehouses that are not in the feature data-stores workspace:\n"
+            f"These notebooks reference lakehouses that are not in workspace {workspace_id}:\n"
             + "\n".join(missing)
         )
     if rewritten != original:
@@ -124,7 +125,7 @@ def rebind_pipeline(path: Path, workspace_id: str, notebooks: dict[str, str]) ->
         changed = True
     if missing:
         raise SystemExit(
-            "These pipeline activities have no notebook with the same name in the feature ingestion workspace:\n"
+            f"These pipeline activities have no notebook with the same name in workspace {workspace_id}:\n"
             + "\n".join(missing)
         )
     if changed:

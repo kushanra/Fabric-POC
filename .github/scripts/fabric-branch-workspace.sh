@@ -3,11 +3,10 @@
 # feature/<initials>-<issueKey>-<slug> creates data-stores, ingestion, and orchestration.
 # feature/reporting/<initials>-<issueKey>-<slug> creates reporting only.
 # Shared dev-*, tst-*, and prd-* workspaces are never modified.
-# After the branch data-stores workspace exists, notebook lakehouse metadata is
-# rewritten to that workspace and pushed before ingestion syncs. After the
-# branch ingestion workspace exists, pipeline notebook activities are rewritten
-# to that workspace and pushed before orchestration syncs. The next feature
-# branch repeats this with its own item ids.
+# Git keeps dev-data-stores and dev-ingestion item ids so a merge to main does
+# not point dev at a feature workspace. After each feature workspace updates
+# from Git, its own items are rebound to the branch data-stores and ingestion
+# workspaces. Those ids are not committed.
 set -euo pipefail
 
 MODE="${1:-}"
@@ -382,11 +381,11 @@ list_item_map() {
 commit_binding_changes() {
   local message="$1"
   if git diff --quiet -- solution/ingestion solution/orchestration; then
-    echo "Feature workspace bindings already match this branch."
+    echo "Git already references the dev workspaces."
     return 0
   fi
   if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
-    echo "Bindings were rewritten. Commit and push them, then run sync again." >&2
+    echo "Git files were pointed at the dev workspaces. Commit and push them, then run sync again." >&2
     exit 1
   fi
   git add -- solution/ingestion solution/orchestration
@@ -398,17 +397,75 @@ commit_binding_changes() {
   echo "Pushed ${GIT_SHA}."
 }
 
-resync_synced_layers() {
-  local layer
-  for layer in "${LAYERS[@]}"; do
-    if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
+wait_for_items() {
+  local ws="$1"
+  local item_type="$2"
+  local label="$3"
+  local map="{}"
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    map="$(list_item_map "$ws" "$item_type")"
+    if [ "$map" != "{}" ]; then
+      printf '%s' "$map"
+      return 0
+    fi
+    echo "Waiting for ${label}."
+    sleep 5
+  done
+  echo "${label} did not appear." >&2
+  return 1
+}
+
+# Rebind items that already exist in a feature workspace. Git is not changed.
+patch_workspace_items() {
+  local ws="$1"
+  local item_type="$2"
+  local kind="$3"
+  local part_path="$4"
+  local target_ws="$5"
+  local items_json="$6"
+  local item_map name item_id body code payload rewritten updated_body before after work
+  item_map="$(list_item_map "$ws" "$item_type")"
+  while IFS=$'\t' read -r name item_id; do
+    [ -n "$item_id" ] || continue
+    body="$(mktemp)"
+    code="$(curl -sS -o "$body" -w "%{http_code}" \
+      -X POST "https://api.fabric.microsoft.com/v1/workspaces/${ws}/items/${item_id}/getDefinition" \
+      -H "${auth_header[0]}" \
+      -H "Content-Type: application/json" \
+      -d '{}')"
+    if [ "$code" != "200" ]; then
+      echo "Reading ${name} failed with HTTP ${code}." >&2
+      cat "$body" >&2
+      rm -f "$body"
+      exit 1
+    fi
+    payload="$(jq -r --arg path "$part_path" '.definition.parts[] | select(.path == $path) | .payload' "$body")"
+    if [ -z "$payload" ] || [ "$payload" = "null" ]; then
+      rm -f "$body"
       continue
     fi
-    sync_layer "$layer"
-  done
-  if has_layer ingestion; then
-    sync_layer ingestion
-  fi
+    work="$(mktemp -d)"
+    printf '%s' "$payload" | base64 -d > "${work}/${part_path}"
+    before="$(cat "${work}/${part_path}")"
+    python3 .github/scripts/rebind_feature_bindings.py "$kind" \
+      --workspace-id "$target_ws" \
+      --items "$items_json" \
+      --root "$work"
+    after="$(cat "${work}/${part_path}")"
+    if [ "$before" = "$after" ]; then
+      rm -rf "$work"
+      rm -f "$body"
+      continue
+    fi
+    rewritten="$(base64 -w0 "${work}/${part_path}")"
+    updated_body="$(jq --arg path "$part_path" --arg payload "$rewritten" \
+      '{definition: .definition | .parts |= map(if .path == $path then .payload = $payload else . end)}' "$body")"
+    fabric_post "https://api.fabric.microsoft.com/v1/workspaces/${ws}/items/${item_id}/updateDefinition" "$updated_body"
+    echo "Rebound ${name} in workspace ${ws} to ${target_ws}."
+    rm -rf "$work"
+    rm -f "$body"
+  done < <(jq -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$item_map")
 }
 
 if [ "$MODE" = "delete" ]; then
@@ -436,64 +493,52 @@ for layer in "${LAYERS[@]}"; do
   sync_layer "$layer"
 done
 
+sha_before_git_ids="$GIT_SHA"
 if has_layer ingestion; then
-  if ! has_layer data-stores; then
-    echo "branch-ingestion-${ISSUE_KEY} needs branch-data-stores-${ISSUE_KEY} so notebooks can bind to its lakehouses." >&2
-    exit 1
-  fi
-  data_stores_id="$(lookup_workspace_id "branch-data-stores-${ISSUE_KEY}")"
-  lakehouses="{}"
-  for _attempt in 1 2 3 4 5 6; do
-    lakehouses="$(list_item_map "$data_stores_id" "Lakehouse")"
-    if [ "$lakehouses" != "{}" ]; then
-      break
-    fi
-    echo "Waiting for lakehouses in branch-data-stores-${ISSUE_KEY}."
-    sleep 5
-  done
-  if [ "$lakehouses" = "{}" ]; then
-    echo "branch-data-stores-${ISSUE_KEY} has no lakehouses after the Git update, so notebooks cannot be bound." >&2
-    exit 1
-  fi
+  dev_data_stores_id="$(lookup_workspace_id "dev-data-stores")"
+  dev_lakehouses="$(wait_for_items "$dev_data_stores_id" "Lakehouse" "lakehouses in dev-data-stores")"
   python3 .github/scripts/rebind_feature_bindings.py notebooks \
-    --workspace-id "$data_stores_id" \
-    --items "$lakehouses" \
+    --workspace-id "$dev_data_stores_id" \
+    --items "$dev_lakehouses" \
     --root solution/ingestion
-  sha_before_lakehouses="$GIT_SHA"
-  commit_binding_changes "Bind notebooks to branch-data-stores-${ISSUE_KEY}."
-  if [ "$GIT_SHA" != "$sha_before_lakehouses" ]; then
-    sync_layer data-stores
-  fi
+fi
+if has_layer orchestration; then
+  dev_ingestion_id="$(lookup_workspace_id "dev-ingestion")"
+  dev_notebooks="$(wait_for_items "$dev_ingestion_id" "Notebook" "notebooks in dev-ingestion")"
+  python3 .github/scripts/rebind_feature_bindings.py pipelines \
+    --workspace-id "$dev_ingestion_id" \
+    --items "$dev_notebooks" \
+    --root solution/orchestration
+fi
+if has_layer ingestion || has_layer orchestration; then
+  commit_binding_changes "Keep Git notebook and pipeline ids on the dev workspaces."
+fi
+if [ "$GIT_SHA" != "$sha_before_git_ids" ]; then
+  for layer in "${LAYERS[@]}"; do
+    if [ "$layer" = "ingestion" ] || [ "$layer" = "orchestration" ]; then
+      continue
+    fi
+    sync_layer "$layer"
+  done
+fi
+if has_layer ingestion; then
   sync_layer ingestion
 fi
-
 if has_layer orchestration; then
-  if ! has_layer ingestion; then
-    echo "branch-orchestration-${ISSUE_KEY} needs branch-ingestion-${ISSUE_KEY} so pipelines can bind to its notebooks." >&2
-    exit 1
-  fi
-  ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
-  notebooks="{}"
-  for _attempt in 1 2 3 4 5 6; do
-    notebooks="$(list_item_map "$ingestion_id" "Notebook")"
-    if [ "$notebooks" != "{}" ]; then
-      break
-    fi
-    echo "Waiting for notebooks in branch-ingestion-${ISSUE_KEY}."
-    sleep 5
-  done
-  if [ "$notebooks" = "{}" ]; then
-    echo "branch-ingestion-${ISSUE_KEY} has no notebooks after the Git update, so pipelines cannot be bound." >&2
-    exit 1
-  fi
-  python3 .github/scripts/rebind_feature_bindings.py pipelines \
-    --workspace-id "$ingestion_id" \
-    --items "$notebooks" \
-    --root solution/orchestration
-  sha_before_pipelines="$GIT_SHA"
-  commit_binding_changes "Bind pipelines to branch-ingestion-${ISSUE_KEY}."
-  if [ "$GIT_SHA" != "$sha_before_pipelines" ]; then
-    resync_synced_layers
-  fi
   sync_layer orchestration
+fi
+
+if has_layer ingestion && has_layer data-stores; then
+  branch_data_stores_id="$(lookup_workspace_id "branch-data-stores-${ISSUE_KEY}")"
+  branch_ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
+  branch_lakehouses="$(wait_for_items "$branch_data_stores_id" "Lakehouse" "lakehouses in branch-data-stores-${ISSUE_KEY}")"
+  patch_workspace_items "$branch_ingestion_id" "Notebook" "notebooks" "notebook-content.py" \
+    "$branch_data_stores_id" "$branch_lakehouses"
+fi
+if has_layer orchestration && has_layer ingestion; then
+  branch_ingestion_id="$(lookup_workspace_id "branch-ingestion-${ISSUE_KEY}")"
+  branch_orchestration_id="$(lookup_workspace_id "branch-orchestration-${ISSUE_KEY}")"
+  branch_notebooks="$(wait_for_items "$branch_ingestion_id" "Notebook" "notebooks in branch-ingestion-${ISSUE_KEY}")"
+  patch_workspace_items "$branch_orchestration_id" "DataPipeline" "pipelines" "pipeline-content.json" \
+    "$branch_ingestion_id" "$branch_notebooks"
 fi

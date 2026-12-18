@@ -13,8 +13,8 @@
           "secureInput": false
         },
         "typeProperties": {
-          "notebookId": "166fc125-e90e-4f18-8d20-c9818f6f120f",
-          "workspaceId": "b9310a1d-103a-4bdf-95b7-644b1aa20a3c"
+          "notebookId": "64d599aa-0047-4451-8404-d42267acebb9",
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       },
       {
@@ -29,8 +29,8 @@
           "secureInput": false
         },
         "typeProperties": {
-          "notebookId": "e0258aa7-9e4a-4373-8a23-6de99dd9c2d3",
-          "workspaceId": "b9310a1d-103a-4bdf-95b7-644b1aa20a3c"
+          "notebookId": "ea1189f2-266a-41ca-bab4-8e96d6841e69",
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       },
       {
@@ -52,8 +52,8 @@
           "secureInput": false
         },
         "typeProperties": {
-          "notebookId": "43fae485-3288-4be4-96b7-db192cd7f37b",
-          "workspaceId": "b9310a1d-103a-4bdf-95b7-644b1aa20a3c"
+          "notebookId": "7a7dcc7f-0d0d-4fe7-a1c4-4bdcd5b9c911",
+          "workspaceId": "5375f2e3-28e6-4af9-a91b-3cda53c257ef"
         }
       }
     ]
